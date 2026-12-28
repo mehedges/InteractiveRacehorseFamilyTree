@@ -1,1 +1,10 @@
-{}
+{
+  "description": "Explore racehorse ancestry with an interactive family tree featuring horse profiles, photos, life dates, and links to parents and offspring. Submit supporting records and images for review.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
