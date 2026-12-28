@@ -20,6 +20,12 @@ export const Horses: CollectionConfig = {
     { name: 'honor', type: 'text' },
     { name: 'biography', type: 'textarea' },
     { name: 'wikipediaTitle', type: 'text', admin: { description: 'Wikipedia article title, without the URL.' } },
+    {
+      name: 'wikidataId',
+      type: 'text',
+      index: true,
+      admin: { position: 'sidebar', description: 'Wikidata entity ID used to identify imported records and prevent duplicates.' },
+    },
     { name: 'sire', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
     { name: 'dam', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
   ],
