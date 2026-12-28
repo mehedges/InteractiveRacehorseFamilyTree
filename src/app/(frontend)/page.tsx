@@ -1,59 +1,28 @@
-// This starter uses client state for its pointer effect. When replacing it,
-// remove 'use client' unless the new page needs browser APIs, event handlers,
-// or React client hooks.
-'use client'
+import type { Metadata } from 'next'
+import { unstable_cache } from 'next/cache'
+import { getPayload } from 'payload'
+import config from '@payload-config'
+import Explorer, { type HorseCard } from './explorer'
 
-import { useState, type CSSProperties, type PointerEvent } from 'react'
+export const metadata: Metadata = { title: 'The Thoroughbred Register · Pedigree Explorer', description: 'An interactive archive of thoroughbred racing pedigrees.' }
+export const dynamic = 'force-static'
 
-export default function HomePage() {
-  const [hovering, setHovering] = useState(false)
-  const [cursor, setCursor] = useState({ x: 0, y: 0 })
+const getHorses = unstable_cache(async (): Promise<HorseCard[]> => {
+  const payload = await getPayload({ config })
+  const { docs } = await payload.find({
+    collection: 'horses', depth: 1, pagination: false, sort: 'name', overrideAccess: false,
+  })
+  return docs.map((horse) => ({
+    id: String(horse.id), name: horse.name, slug: horse.slug,
+    foaled: horse.foaled, died: horse.died, sex: horse.sex, color: horse.color,
+    country: horse.country, honor: horse.honor, biography: horse.biography, source: horse.wikipediaTitle,
+    sire: horse.sire ? String(typeof horse.sire === 'object' ? horse.sire.id : horse.sire) : undefined,
+    dam: horse.dam ? String(typeof horse.dam === 'object' ? horse.dam.id : horse.dam) : undefined,
+    photo: typeof horse.portrait === 'object' ? horse.portrait?.url : undefined,
+    alt: typeof horse.portrait === 'object' ? horse.portrait?.alt : undefined,
+  }))
+}, ['register-pedigree-v1'], { tags: ['register-pedigree'] })
 
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top })
-  }
-
-  // The hover layer is the same dot grid scaled up, revealed only within a soft
-  // circle that follows the cursor — so dots appear to bloom under the pointer.
-  const mask = `radial-gradient(circle at ${cursor.x}px ${cursor.y}px, #000 72px, transparent 120px)`
-
-  const container: CSSProperties = {
-    position: 'relative',
-    width: '100%',
-    minHeight: '100vh',
-    overflow: 'hidden',
-    backgroundColor: '#f8fbff',
-  }
-  const dots: CSSProperties = {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      'radial-gradient(circle at center, rgba(157, 200, 255, 0.52) 1.2px, transparent 1.4px)',
-    backgroundPosition: 'center',
-    backgroundSize: '18px 18px',
-  }
-  const dotsHover: CSSProperties = {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      'radial-gradient(circle at center, rgba(157, 200, 255, 0.52) 2.16px, transparent 2.36px)',
-    backgroundPosition: 'center',
-    backgroundSize: '18px 18px',
-    opacity: hovering ? 1 : 0,
-    maskImage: mask,
-    WebkitMaskImage: mask,
-  }
-
-  return (
-    <main
-      style={container}
-      onPointerEnter={() => setHovering(true)}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={() => setHovering(false)}
-    >
-      <div style={dots} />
-      <div style={dotsHover} />
-    </main>
-  )
+export default async function HomePage() {
+  return <Explorer horses={await getHorses()} />
 }

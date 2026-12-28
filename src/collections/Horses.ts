@@ -1,0 +1,26 @@
+import type { Access, CollectionConfig } from 'payload'
+import { invalidatePedigree } from '../lib/pedigree-cache'
+
+export const staffOnly: Access = ({ req }) => req.user?.collection === 'admins'
+
+export const Horses: CollectionConfig = {
+  slug: 'horses',
+  admin: { useAsTitle: 'name', defaultColumns: ['name', 'foaled', 'sire', 'dam'] },
+  access: { read: () => true, create: staffOnly, update: staffOnly, delete: staffOnly },
+  hooks: { afterChange: [invalidatePedigree], afterDelete: [invalidatePedigree] },
+  fields: [
+    { name: 'name', type: 'text', required: true },
+    { name: 'slug', type: 'slug', useAsSlug: 'name' },
+    { name: 'portrait', type: 'upload', relationTo: 'media', maxDepth: 1 },
+    { name: 'foaled', type: 'number', min: 1600, max: 2200 },
+    { name: 'died', type: 'number', min: 1600, max: 2200 },
+    { name: 'sex', type: 'select', options: ['Stallion', 'Mare', 'Gelding'] },
+    { name: 'color', type: 'text' },
+    { name: 'country', type: 'text' },
+    { name: 'honor', type: 'text' },
+    { name: 'biography', type: 'textarea' },
+    { name: 'wikipediaTitle', type: 'text', admin: { description: 'Wikipedia article title, without the URL.' } },
+    { name: 'sire', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
+    { name: 'dam', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
+  ],
+}

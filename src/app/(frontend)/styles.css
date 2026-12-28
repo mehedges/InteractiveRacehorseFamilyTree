@@ -1,4 +1,20 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap');
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --color-stud: #182e25;
+  --color-ink: #26352b;
+  --color-muted: #5b6151;
+  --color-brass: #86632c;
+  --color-rule: #dbd1bd;
+  --color-paper: #f7f2e6;
+}
+
+@layer base {
+  :focus-visible { outline: 2px solid #997033; outline-offset: 3px; }
+}
 
 .figma-custom-code-fragment {
   display: contents;
