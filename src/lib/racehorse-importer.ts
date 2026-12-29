@@ -236,6 +236,112 @@ export async function searchWikidataHorses(query: string): Promise<HorseSearchCa
   }))
 }
 
+export type OffspringDiscoveryCursor = {
+  generation: number
+  offset: number
+  frontier: string[]
+  nextFrontier: string[]
+  seen: string[]
+}
+
+export type OffspringCandidate = {
+  wikidataId: string
+  generation: number
+  sireWikidataId: string | null
+  damWikidataId: string | null
+}
+
+async function findOffspringPage(parentIds: string[], offset: number, limit = 50): Promise<string[]> {
+  if (!parentIds.length) return []
+  const values = parentIds.map((id) => 'wd:' + id).join(' ')
+  const query = 'SELECT DISTINCT ?child WHERE { VALUES ?parent { ' + values +
+    ' } ?child wdt:P22|wdt:P25 ?parent . ?child wdt:P31/wdt:P279* wd:Q726 . } ORDER BY ?child LIMIT ' + limit + ' OFFSET ' + offset
+  const url = new URL('https://query.wikidata.org/sparql')
+  url.search = new URLSearchParams({ query, format: 'json' }).toString()
+  const result = await fetchJson<{ results?: { bindings?: Array<{ child?: { value: string } }> } }>(url.toString())
+  return (result.results?.bindings ?? []).flatMap((binding) => {
+    const id = binding.child?.value.split('/').pop()
+    return id && /^Q\\d+$/.test(id) ? [id] : []
+  })
+}
+
+/**
+ * Returns one page of lightweight offspring candidates. Detailed Wikipedia and
+ * Commons lookups are intentionally deferred until the caller has excluded
+ * horses already present in the CMS.
+ */
+export async function discoverOffspringBatch(
+  rootId: string,
+  generations: number,
+  cursor?: OffspringDiscoveryCursor | null,
+): Promise<{ candidates: OffspringCandidate[]; nextCursor: OffspringDiscoveryCursor | null }> {
+  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
+
+  let state: OffspringDiscoveryCursor = cursor ? {
+    generation: cursor.generation,
+    offset: cursor.offset,
+    frontier: [...cursor.frontier],
+    nextFrontier: [...cursor.nextFrontier],
+    seen: [...cursor.seen],
+  } : { generation: 1, offset: 0, frontier: [rootId], nextFrontier: [], seen: [rootId] }
+
+  if (!Number.isInteger(state.generation) || state.generation < 1 || state.generation > generations ||
+      !Number.isInteger(state.offset) || state.offset < 0 ||
+      [...state.frontier, ...state.nextFrontier, ...state.seen].some((id) => !/^Q\\d+$/.test(id))) {
+    throw new Error('The discovery cursor is invalid. Start a new discovery.')
+  }
+
+  while (state.generation <= generations) {
+    const ids = await findOffspringPage(state.frontier, state.offset, 50)
+    if (ids.length === 0) {
+      if (state.generation >= generations || state.nextFrontier.length === 0) {
+        return { candidates: [], nextCursor: null }
+      }
+      state = {
+        generation: state.generation + 1,
+        offset: 0,
+        frontier: [...new Set(state.nextFrontier)],
+        nextFrontier: [],
+        seen: state.seen,
+      }
+      continue
+    }
+
+    state.offset += ids.length
+    const entities = await fetchEntities(ids)
+    const candidates: OffspringCandidate[] = []
+    for (const id of ids) {
+      if (state.seen.includes(id)) continue
+      state.seen.push(id)
+      const entity = entities[id]
+      if (!entity) continue
+      const sireWikidataId = allClaimIds(entity, 'P22')[0] ?? null
+      const damWikidataId = allClaimIds(entity, 'P25')[0] ?? null
+      candidates.push({ wikidataId: id, generation: state.generation, sireWikidataId, damWikidataId })
+      if (state.generation < generations) state.nextFrontier.push(id)
+    }
+
+    // A short page means this generation is exhausted; the next request can
+    // begin at the following generation without making an extra empty query.
+    if (ids.length < 50) {
+      if (state.generation >= generations || state.nextFrontier.length === 0) {
+        return { candidates, nextCursor: null }
+      }
+      state = {
+        generation: state.generation + 1,
+        offset: 0,
+        frontier: [...new Set(state.nextFrontier)],
+        nextFrontier: [],
+        seen: state.seen,
+      }
+    }
+
+    return { candidates, nextCursor: state.generation <= generations ? state : null }
+  }
+  return { candidates: [], nextCursor: null }
+}
+
 async function findOffspring(parentIds: string[]): Promise<Array<{ childId: string; parentId: string }>> {
   if (!parentIds.length) return []
   const values = parentIds.map((id) => 'wd:' + id).join(' ')
