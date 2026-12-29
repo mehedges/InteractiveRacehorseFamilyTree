@@ -7,6 +7,9 @@ import { fetchHorsePreview, SECRETARIAT_IMPORT, type HorseImportPreview } from '
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 
+// The create type requires a string; an empty slug lets Payload generate it from the name.
+const autoSlug = ''
+
 async function getAdminContext() {
   const payload = await getPayload({ config: await config })
   const auth = await payload.auth({ headers: await headers() })
@@ -72,14 +75,15 @@ export async function importSecretariat(): Promise<ActionResult<{ created: strin
         user,
         data: {
           name: preview.name,
-          foaled: preview.foaled ?? undefined,
-          died: preview.died ?? undefined,
-          sex: preview.sex ?? undefined,
-          color: preview.color ?? undefined,
-          country: preview.country ?? undefined,
-          honor: preview.honor ?? undefined,
-          biography: preview.biography ?? undefined,
-          wikipediaTitle: preview.wikipediaTitle ?? undefined,
+          slug: autoSlug,
+          ...(preview.foaled != null ? { foaled: preview.foaled } : {}),
+          ...(preview.died != null ? { died: preview.died } : {}),
+          ...(preview.sex != null ? { sex: preview.sex } : {}),
+          ...(preview.color != null ? { color: preview.color } : {}),
+          ...(preview.country != null ? { country: preview.country } : {}),
+          ...(preview.honor != null ? { honor: preview.honor } : {}),
+          ...(preview.biography != null ? { biography: preview.biography } : {}),
+          ...(preview.wikipediaTitle != null ? { wikipediaTitle: preview.wikipediaTitle } : {}),
           wikidataId: preview.wikidataId,
         },
       })
@@ -101,14 +105,15 @@ export async function importSecretariat(): Promise<ActionResult<{ created: strin
         user,
         data: {
           name: main.name,
-          foaled: main.foaled ?? undefined,
-          died: main.died ?? undefined,
-          sex: main.sex ?? undefined,
-          color: main.color ?? undefined,
-          country: main.country ?? undefined,
-          honor: main.honor ?? undefined,
-          biography: main.biography ?? undefined,
-          wikipediaTitle: main.wikipediaTitle ?? undefined,
+          slug: autoSlug,
+          ...(main.foaled != null ? { foaled: main.foaled } : {}),
+          ...(main.died != null ? { died: main.died } : {}),
+          ...(main.sex != null ? { sex: main.sex } : {}),
+          ...(main.color != null ? { color: main.color } : {}),
+          ...(main.country != null ? { country: main.country } : {}),
+          ...(main.honor != null ? { honor: main.honor } : {}),
+          ...(main.biography != null ? { biography: main.biography } : {}),
+          ...(main.wikipediaTitle != null ? { wikipediaTitle: main.wikipediaTitle } : {}),
           wikidataId: main.wikidataId,
           sire: sireDoc.id,
           dam: damDoc.id,
