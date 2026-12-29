@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { discoverHorseFamily, discoverOffspringBatch, discoverBreedingPartners, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
+import { discoverHorseFamily, discoverOffspringBatch, discoverBreedingPartners, fetchHorseCountry, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -101,52 +101,34 @@ export async function enrichExistingSecretariat(): Promise<ActionResult<{ update
 
 
 
-export async function backfillMissingCountries(): Promise<ActionResult<{ updated: string[]; unavailable: string[] }>> {
+export async function backfillMissingCountries(page = 1): Promise<ActionResult<{ updated: string[]; unavailable: string[]; nextPage: number | null }>> {
   try {
     const { payload, user } = await getAdminContext()
+    if (!Number.isInteger(page) || page < 1) throw new Error('The country-update page is invalid.')
+    const result = await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { exists: true } },
+      limit: 8,
+      page,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    })
+    const missing = result.docs.filter((horse) => !horse.country?.trim() && horse.wikidataId)
     const updated: string[] = []
     const unavailable: string[] = []
-    let page = 1
-    let hasNextPage = true
-
-    while (hasNextPage) {
-      const result = await payload.find({
-        collection: 'horses',
-        where: { wikidataId: { exists: true } },
-        limit: 100,
-        page,
-        depth: 0,
-        overrideAccess: false,
-        user: user as never,
-      })
-      const missing = result.docs.filter((horse) => !horse.country?.trim() && horse.wikidataId)
-      for (let index = 0; index < missing.length; index += 2) {
-        const group = missing.slice(index, index + 2)
-        const previews = await Promise.all(group.map((horse) =>
-          fetchHorsePreview(horse.wikidataId!, 'ancestor').catch(() => null),
-        ))
-        for (let item = 0; item < group.length; item += 1) {
-          const horse = group[item]
-          const country = previews[item]?.country
-          if (!country) {
-            unavailable.push(horse.name)
-            continue
-          }
-          await payload.update({
-            collection: 'horses',
-            id: horse.id,
-            data: { country },
-            overrideAccess: false,
-            user,
-          })
-          updated.push(horse.name)
-        }
+    for (let index = 0; index < missing.length; index += 2) {
+      const group = missing.slice(index, index + 2)
+      const countries = await Promise.all(group.map((horse) => fetchHorseCountry(horse.wikidataId!).catch(() => null)))
+      for (let item = 0; item < group.length; item += 1) {
+        const horse = group[item]
+        const country = countries[item]
+        if (!country) { unavailable.push(horse.name); continue }
+        await payload.update({ collection: 'horses', id: horse.id, data: { country }, overrideAccess: false, user })
+        updated.push(horse.name)
       }
-      hasNextPage = result.hasNextPage
-      page += 1
     }
-
-    return { success: true, data: { updated, unavailable } }
+    return { success: true, data: { updated, unavailable, nextPage: result.hasNextPage ? page + 1 : null } }
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Missing country fields could not be filled.' }
   }
