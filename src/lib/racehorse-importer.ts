@@ -132,16 +132,16 @@ async function getWikipediaInfoboxCountry(title: string | null): Promise<string 
     url.search = new URLSearchParams({ action: 'parse', page: title, prop: 'wikitext', format: 'json', origin: '*' }).toString()
     const result = await fetchJson<{ parse?: { wikitext?: { '*'?: string } } }>(url.toString())
     const wikitext = result.parse?.wikitext?.['*'] ?? ''
-    const match = wikitext.match(/^\\s*\\|\\s*(?:country|country_of_origin|country of origin|nation)\\s*=\\s*(.+)$/im)
+    const match = wikitext.match(/^\s*\|\s*(?:country|country_of_origin|country of origin|nation)\s*=\s*(.+)$/im)
     if (!match) return null
     const value = match[1]
-      .replace(/<ref[^>]*>[\\s\\S]*?<\\/ref>/gi, '')
-      .replace(/<ref[^>]*\\/>/gi, '')
-      .replace(/\\[\\[([^\\]|]+)\\|([^\\]]+)\\]\\]/g, '$2')
-      .replace(/\\[\\[([^\\]]+)\\]\\]/g, '$1')
-      .replace(/\\{\\{[^{}]*\\}\\}/g, '')
+      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
+      .replace(/<ref[^>]*\/>/gi, '')
+      .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+      .replace(/\[\[([^\]]+)\]\]/g, '$1')
+      .replace(/\{\{[^{}]*\}\}/g, '')
       .replace(/<[^>]*>/g, '')
-      .replace(/\\s+/g, ' ')
+      .replace(/\s+/g, ' ')
       .trim()
     return value && value.length < 100 ? value : null
   } catch {
