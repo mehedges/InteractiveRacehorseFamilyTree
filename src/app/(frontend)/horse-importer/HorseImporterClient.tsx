@@ -7,6 +7,7 @@ import type { DiscoveredHorse, HorseImportPreview, PedigreeDirection } from '@/l
 export default function HorseImporterClient() {
   const [horses, setHorses] = useState<HorseImportPreview[] | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [discoveryMessage, setDiscoveryMessage] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const [query, setQuery] = useState('')
   const [candidates, setCandidates] = useState<Array<{ id: string; label: string; description: string }>>([])
@@ -19,36 +20,37 @@ export default function HorseImporterClient() {
 
 
   const handleSearch = () => {
-    setMessage(null)
+    setDiscoveryMessage(null)
     startTransition(async () => {
       const result = await searchHorses(query)
       if (result.success) {
         setCandidates(result.data)
         setRootHorse(null)
         setDiscovery(null)
-      } else setMessage(result.error)
+      } else setDiscoveryMessage(result.error)
     })
   }
   const handleFamilyPreview = () => {
     if (!rootHorse) return
-    setMessage(null)
+    setDiscoveryMessage(null)
     startTransition(async () => {
       const result = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
       if (result.success) {
         setDiscovery(result.data)
         setSelectedIds(result.data.map((item) => item.horse.wikidataId))
-      } else setMessage(result.error)
+      } else setDiscoveryMessage(result.error)
     })
   }
   const handleFamilyImport = () => {
     if (!rootHorse || !discovery) return
-    setMessage(null)
+    setDiscoveryMessage(null)
     startTransition(async () => {
       const result = await importHorseFamily(rootHorse.id, direction, generations, maxHorses, selectedIds)
       if (result.success) {
-        setMessage('Family import complete. Created: ' + (result.data.created.join(', ') || 'none') +
+        setDiscoveryMessage('Family import complete. Created: ' + (result.data.created.join(', ') || 'none') +
           '. Reused existing records: ' + (result.data.reused.join(', ') || 'none') +
           '. Not imported: ' + (result.data.skipped.join(', ') || 'none') + '.')
+        setMessage(null)
         const refreshed = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
         if (refreshed.success) setDiscovery(refreshed.data)
       } else setMessage(result.error)
@@ -127,6 +129,7 @@ export default function HorseImporterClient() {
                 <select value={direction} onChange={(event) => { setDirection(event.target.value as PedigreeDirection); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
                   <option value="ancestors">Ancestors</option>
                   <option value="offspring">Offspring</option>
+                  <option value="siblings">Brothers &amp; sisters (shared sire or dam)</option>
                 </select>
               </label>
               <label className="text-sm">Generations
@@ -136,13 +139,14 @@ export default function HorseImporterClient() {
               </label>
               <label className="text-sm">Maximum horses
                 <select value={maxHorses} onChange={(event) => { setMaxHorses(Number(event.target.value)); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
-                  {[10,20,30,40,50].map((value) => <option key={value} value={value}>{value}</option>)}
+                  {[10,20,30,40,50,75,100,150,200].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
             </div>
             <button type="button" onClick={handleFamilyPreview} disabled={isPending} className="mt-4 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{isPending ? 'Discovering…' : 'Discover family'}</button>
           </div>
         )}
+        {discoveryMessage && <p role="status" className="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{discoveryMessage}</p>}
         {discovery && (
           <div className="mt-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
