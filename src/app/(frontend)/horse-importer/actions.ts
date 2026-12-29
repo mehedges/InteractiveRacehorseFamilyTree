@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { discoverHorseFamily, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type PedigreeDirection } from '@/lib/racehorse-importer'
+import { discoverHorseFamily, discoverOffspringBatch, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -121,6 +121,139 @@ export async function previewHorseFamily(rootId: string, direction: PedigreeDire
     return { success: true as const, data }
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Pedigree discovery failed.' }
+  }
+}
+
+export async function previewOffspringBatch(
+  rootId: string,
+  generations: number,
+  cursor: OffspringDiscoveryCursor | null,
+) {
+  try {
+    const { payload, user } = await getAdminContext()
+    const batch = await discoverOffspringBatch(rootId, generations, cursor)
+    const ids = batch.candidates.map((item) => item.wikidataId)
+    const existingResult = ids.length ? await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { in: ids } },
+      limit: 100,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    }) : { docs: [] as Horse[] }
+    const existingIds = new Set(existingResult.docs.map((doc) => doc.wikidataId).filter((id): id is string => Boolean(id)))
+    const newCandidates = batch.candidates.filter((item) => !existingIds.has(item.wikidataId))
+
+    const horses: Array<{ horse: HorseImportPreview; generation: number; sireWikidataId: string | null; damWikidataId: string | null; existingId: null }> = []
+    for (let index = 0; index < newCandidates.length; index += 4) {
+      const group = newCandidates.slice(index, index + 4)
+      const previews = await Promise.all(group.map(async (item) => {
+        const horse = await fetchHorsePreview(item.wikidataId, 'offspring').catch(() => null)
+        return horse ? { horse, generation: item.generation, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
+      }))
+      horses.push(...previews.filter((item): item is NonNullable<typeof item> => item !== null))
+    }
+
+    return {
+      success: true as const,
+      data: {
+        horses,
+        skippedExistingCount: existingIds.size,
+        scannedCount: batch.candidates.length,
+        nextCursor: batch.nextCursor,
+      },
+    }
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Offspring discovery failed.' }
+  }
+}
+
+export async function importNewOffspring(
+  selectedIds: string[],
+): Promise<ActionResult<{ created: string[]; reused: string[]; skipped: string[] }>> {
+  try {
+    const { payload, user } = await getAdminContext()
+    const ids = [...new Set(selectedIds)]
+    if (!ids.length || ids.length > 10 || ids.some((id) => !/^Q\d+$/.test(id))) {
+      throw new Error('Select between 1 and 10 valid horse records per import batch.')
+    }
+
+    const parentage = await fetchHorseParentIds(ids)
+    const parentIds = [...new Set(Object.values(parentage).flatMap((parents) =>
+      [parents.sireWikidataId, parents.damWikidataId].filter((id): id is string => Boolean(id)),
+    ))]
+    const lookupIds = [...new Set([...ids, ...parentIds])]
+    const existingResult = await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { in: lookupIds } },
+      limit: 200,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    })
+    const docsByWikidataId = new Map<string, { id: string; name: string }>()
+    for (const doc of existingResult.docs) {
+      if (doc.wikidataId) docsByWikidataId.set(doc.wikidataId, doc)
+    }
+
+    const created: string[] = []
+    const reused = ids.filter((id) => docsByWikidataId.has(id)).map((id) => docsByWikidataId.get(id)!.name)
+    const skipped: string[] = []
+    const newIds = ids.filter((id) => !docsByWikidataId.has(id))
+    const previews: HorseImportPreview[] = []
+    for (let index = 0; index < newIds.length; index += 4) {
+      const group = newIds.slice(index, index + 4)
+      const result = await Promise.all(group.map((id) => fetchHorsePreview(id, 'offspring')))
+      previews.push(...result)
+    }
+
+    const pending = [...previews]
+    const selected = new Set(newIds)
+    while (pending.length) {
+      let createdThisPass = 0
+      for (let index = pending.length - 1; index >= 0; index--) {
+        const preview = pending[index]
+        const parents = parentage[preview.wikidataId]
+        const sireId = parents?.sireWikidataId ?? null
+        const damId = parents?.damWikidataId ?? null
+        if ((sireId && selected.has(sireId) && !docsByWikidataId.has(sireId)) ||
+            (damId && selected.has(damId) && !docsByWikidataId.has(damId))) continue
+
+        const sire = sireId ? docsByWikidataId.get(sireId) : undefined
+        const dam = damId ? docsByWikidataId.get(damId) : undefined
+        const doc = await payload.create({
+          collection: 'horses',
+          overrideAccess: false,
+          user,
+          data: {
+            name: preview.name,
+            slug: '',
+            ...(preview.foaled != null ? { foaled: preview.foaled } : {}),
+            ...(preview.died != null ? { died: preview.died } : {}),
+            ...(preview.sex != null ? { sex: preview.sex } : {}),
+            ...(preview.color != null ? { color: preview.color } : {}),
+            ...(preview.country != null ? { country: preview.country } : {}),
+            ...(preview.honor != null ? { honor: preview.honor } : {}),
+            ...(preview.biography != null ? { biography: preview.biography } : {}),
+            ...(preview.wikipediaTitle != null ? { wikipediaTitle: preview.wikipediaTitle } : {}),
+            wikidataId: preview.wikidataId,
+            ...(sire ? { sire: sire.id } : {}),
+            ...(dam ? { dam: dam.id } : {}),
+          },
+        })
+        docsByWikidataId.set(preview.wikidataId, doc)
+        created.push(preview.name)
+        pending.splice(index, 1)
+        createdThisPass += 1
+      }
+      if (createdThisPass === 0) {
+        throw new Error('Could not resolve parent dependencies among the selected horses. No further records were created in this pass.')
+      }
+    }
+
+    return { success: true, data: { created, reused, skipped } }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'The offspring import could not be completed.' }
   }
 }
 
