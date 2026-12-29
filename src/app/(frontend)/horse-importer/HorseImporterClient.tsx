@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { importHorseFamily, importNewOffspring, previewBreedingPartners, previewHorseFamily, previewOffspringBatch, searchHorses } from './actions'
+import { backfillMissingCountries, importHorseFamily, importNewOffspring, previewBreedingPartners, previewHorseFamily, previewOffspringBatch, searchHorses } from './actions'
 import type { DiscoveredHorse, OffspringDiscoveryCursor, PedigreeDirection } from '@/lib/racehorse-importer'
 
 export default function HorseImporterClient() {
@@ -12,7 +12,7 @@ export default function HorseImporterClient() {
   const [rootHorse, setRootHorse] = useState<{ id: string; label: string } | null>(null)
   const [direction, setDirection] = useState<PedigreeDirection>('ancestors')
   const [generations, setGenerations] = useState(3)
-  const [maxHorses, setMaxHorses] = useState(30)
+  const [maxHorses, setMaxHorses] = useState(50)
   const [discovery, setDiscovery] = useState<Array<DiscoveredHorse & { existingId: string | null }> | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [offspringCursor, setOffspringCursor] = useState<OffspringDiscoveryCursor | null>(null)
@@ -20,6 +20,15 @@ export default function HorseImporterClient() {
   const [partnerOffset, setPartnerOffset] = useState(0)
   const [ancestorHasMore, setAncestorHasMore] = useState(true)
 
+
+  const handleCountryBackfill = () => {
+    setDiscoveryMessage(null)
+    startTransition(async () => {
+      const result = await backfillMissingCountries()
+      if (result.success) setDiscoveryMessage('Country update complete. Filled: ' + (result.data.updated.join(', ') || 'none') + '. No country source found for: ' + (result.data.unavailable.join(', ') || 'none') + '.')
+      else setDiscoveryMessage(result.error)
+    })
+  }
 
   const handleSearch = () => {
     setDiscoveryMessage(null)
@@ -66,7 +75,7 @@ export default function HorseImporterClient() {
         const result = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
         if (result.success) {
           setDiscovery(result.data)
-          setAncestorHasMore(result.data.length >= maxHorses)
+          setAncestorHasMore(true)
           setSelectedIds(result.data.map((item) => item.horse.wikidataId))
         } else setDiscoveryMessage(result.error)
       }
@@ -95,7 +104,7 @@ export default function HorseImporterClient() {
         if (result.success) {
           setDiscovery(result.data)
           setMaxHorses(nextLimit)
-          setAncestorHasMore(result.data.length >= nextLimit)
+          setAncestorHasMore(result.data.length > (discovery?.length ?? 0))
           setSelectedIds((current) => [...new Set([...current, ...result.data.map((item) => item.horse.wikidataId)])])
           setDiscoveryMessage('Expanded ancestor discovery to ' + nextLimit + ' total horses. ' + result.data.length + ' records are available to review.')
         } else setDiscoveryMessage(result.error)
@@ -156,6 +165,9 @@ export default function HorseImporterClient() {
         <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-600">
           Stage 2: retrieve horse details and Wikimedia Commons portrait candidates. Review image credits and licenses before storing any image in the CMS.
         </p>
+        <button type="button" onClick={handleCountryBackfill} disabled={isPending} className="mt-4 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 disabled:opacity-50">
+          {isPending ? 'Checking countries…' : 'Fill missing countries on existing horses'}
+        </button>
       </div>
 
       <section className="mb-8 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
@@ -197,7 +209,7 @@ export default function HorseImporterClient() {
                   {[1,2,3,4,5,6].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
-              {direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? (
+              {direction === 'offspring' || direction === 'mares' || direction === 'stallions' || direction === 'ancestors' ? (
                 <div className="text-sm">Batch size
                   <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
                 </div>
@@ -231,7 +243,7 @@ export default function HorseImporterClient() {
                   <span className="flex flex-wrap items-center gap-2 font-semibold text-zinc-900">{item.horse.name}
                     {item.existingId && <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">Already in CMS</span>}
                   </span>
-                  <span className="mt-1 block text-xs text-zinc-500">Generation {item.generation} · {item.horse.foaled ?? 'Unknown foaling year'}{item.horse.died ? '–' + item.horse.died : ''} · {item.horse.color ?? 'Color unknown'} · {item.horse.wikidataId}</span>
+                  <span className="mt-1 block text-xs text-zinc-500">Generation {item.generation} · {item.horse.foaled ?? 'Unknown foaling year'}{item.horse.died ? '–' + item.horse.died : ''} · {item.horse.color ?? 'Color unknown'} · {item.horse.country ?? 'Country unknown'} · {item.horse.wikidataId}</span>
                   <span className="mt-1 block text-xs text-zinc-500">Sire: {item.sireWikidataId ?? 'Unknown'} · Dam: {item.damWikidataId ?? 'Unknown'}</span>
                   {item.horse.portraitSourceUrl && <a href={item.horse.portraitSourceUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-1 inline-block text-xs text-amber-800 underline">Review image source and license</a>}
                 </span>
