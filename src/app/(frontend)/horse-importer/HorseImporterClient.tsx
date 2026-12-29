@@ -12,7 +12,7 @@ export default function HorseImporterClient() {
   const [rootHorse, setRootHorse] = useState<{ id: string; label: string } | null>(null)
   const [direction, setDirection] = useState<PedigreeDirection>('ancestors')
   const [generations, setGenerations] = useState(3)
-  const [maxHorses, setMaxHorses] = useState(30)
+  const [maxHorses, setMaxHorses] = useState(50)
   const [discovery, setDiscovery] = useState<Array<DiscoveredHorse & { existingId: string | null }> | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [offspringCursor, setOffspringCursor] = useState<OffspringDiscoveryCursor | null>(null)
@@ -66,7 +66,7 @@ export default function HorseImporterClient() {
         const result = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
         if (result.success) {
           setDiscovery(result.data)
-          setAncestorHasMore(result.data.length >= maxHorses)
+          setAncestorHasMore(true)
           setSelectedIds(result.data.map((item) => item.horse.wikidataId))
         } else setDiscoveryMessage(result.error)
       }
@@ -95,7 +95,7 @@ export default function HorseImporterClient() {
         if (result.success) {
           setDiscovery(result.data)
           setMaxHorses(nextLimit)
-          setAncestorHasMore(result.data.length >= nextLimit)
+          setAncestorHasMore(result.data.length > (discovery?.length ?? 0))
           setSelectedIds((current) => [...new Set([...current, ...result.data.map((item) => item.horse.wikidataId)])])
           setDiscoveryMessage('Expanded ancestor discovery to ' + nextLimit + ' total horses. ' + result.data.length + ' records are available to review.')
         } else setDiscoveryMessage(result.error)
@@ -197,7 +197,7 @@ export default function HorseImporterClient() {
                   {[1,2,3,4,5,6].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
-              {direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? (
+              {direction === 'offspring' || direction === 'mares' || direction === 'stallions' || direction === 'ancestors' ? (
                 <div className="text-sm">Batch size
                   <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
                 </div>
