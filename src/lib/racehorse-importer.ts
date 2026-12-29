@@ -70,7 +70,7 @@ async function fetchJson<T>(url: string): Promise<T> {
 
     if (response.status === 429 && attempt < maxAttempts - 1) {
       const retryAfter = response.headers.get('Retry-After')
-      const retryAfterSeconds = retryAfter && /^\\d+$/.test(retryAfter) ? Number(retryAfter) : null
+      const retryAfterSeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null
       const delay = retryAfterSeconds !== null
         ? Math.min(retryAfterSeconds * 1000, 15000)
         : Math.min(1200 * (2 ** attempt), 10000)
@@ -258,7 +258,7 @@ export async function discoverBreedingPartners(
   offset = 0,
   limit = 50,
 ): Promise<{ candidates: OffspringCandidate[]; nextOffset: number | null }> {
-  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!/^Q\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
   if (!Number.isInteger(offset) || offset < 0) throw new Error('The breeding-partner page is invalid.')
   const partnerProperty = partnerSex === 'Mare' ? 'P25' : 'P22'
   const rootProperty = partnerSex === 'Mare' ? 'P22' : 'P25'
@@ -271,7 +271,7 @@ export async function discoverBreedingPartners(
   const result = await fetchJson<{ results?: { bindings?: Array<{ partner?: { value: string } }> } }>(url.toString())
   const ids = (result.results?.bindings ?? []).flatMap((binding) => {
     const id = binding.partner?.value.split('/').pop()
-    return id && /^Q\\d+$/.test(id) && id !== rootId ? [id] : []
+    return id && /^Q\d+$/.test(id) && id !== rootId ? [id] : []
   })
   const entities = await fetchEntities(ids)
   const candidates = ids.flatMap((id) => {
