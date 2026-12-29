@@ -53,13 +53,37 @@ const yearFromTime = (value: unknown): number | null => {
   const match = time.match(/^[+]?(-?\d{1,6})-/)
   return match ? Number(match[1]) : null
 }
+const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    headers: { 'User-Agent': 'ThoroughbredRegister/1.0 (racehorse family-tree importer)' },
-    next: { revalidate: 86400 },
-  })
-  if (!response.ok) throw new Error('Source request failed (' + response.status + '): ' + url)
-  return response.json() as Promise<T>
+  const maxAttempts = 4
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'ThoroughbredRegister/1.0 (racehorse family-tree importer; contact via project repository)',
+        'Accept': 'application/json',
+      },
+      next: { revalidate: 86400 },
+    })
+
+    if (response.ok) return response.json() as Promise<T>
+
+    if (response.status === 429 && attempt < maxAttempts - 1) {
+      const retryAfter = response.headers.get('Retry-After')
+      const retryAfterSeconds = retryAfter && /^\\d+$/.test(retryAfter) ? Number(retryAfter) : null
+      const delay = retryAfterSeconds !== null
+        ? Math.min(retryAfterSeconds * 1000, 15000)
+        : Math.min(1200 * (2 ** attempt), 10000)
+      await wait(delay)
+      continue
+    }
+
+    if (response.status === 429) {
+      throw new Error('Wikimedia is temporarily rate-limiting requests. Please wait about a minute, then load the next batch again.')
+    }
+    throw new Error('Source request failed (' + response.status + ') from ' + new URL(url).hostname + '.')
+  }
+  throw new Error('The source request could not be completed. Please try again shortly.')
 }
 function plainText(value?: string): string | null {
   if (!value) return null
@@ -74,9 +98,9 @@ function plainText(value?: string): string | null {
 async function getLabels(ids: string[]): Promise<Record<string, string>> {
   const uniqueIds = [...new Set(ids.filter(Boolean))]
   const labels: Record<string, string> = {}
-  // Wikidata's standard wbgetentities API accepts at most 50 IDs per request.
-  for (let index = 0; index < uniqueIds.length; index += 50) {
-    const batch = uniqueIds.slice(index, index + 50)
+  // Smaller sequential batches reduce pressure on Wikidata during long imports.
+  for (let index = 0; index < uniqueIds.length; index += 10) {
+    const batch = uniqueIds.slice(index, index + 10)
     const url = new URL(WIKIDATA_API)
     url.search = new URLSearchParams({ action: 'wbgetentities', ids: batch.join('|'), props: 'labels', languages: 'en', format: 'json', origin: '*' }).toString()
     const result = await fetchJson<{ entities?: Record<string, WikidataEntity> }>(url.toString())
@@ -199,9 +223,9 @@ type RawWikidataEntity = WikidataEntity
 async function fetchEntities(ids: string[]): Promise<Record<string, RawWikidataEntity>> {
   const unique = [...new Set(ids)].filter(Boolean)
   const entities: Record<string, RawWikidataEntity> = {}
-  // Keep each request within Wikidata's 50-entity limit for ordinary clients.
-  for (let index = 0; index < unique.length; index += 50) {
-    const batch = unique.slice(index, index + 50)
+  // Use smaller sequential requests to avoid rate limits during multi-page discovery.
+  for (let index = 0; index < unique.length; index += 10) {
+    const batch = unique.slice(index, index + 10)
     const url = new URL(WIKIDATA_API)
     url.search = new URLSearchParams({
       action: 'wbgetentities', ids: batch.join('|'), props: 'labels|claims|sitelinks',
