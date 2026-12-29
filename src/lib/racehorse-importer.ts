@@ -32,7 +32,7 @@ export type HorseImportPreview = {
   portraitLicense: string | null
   portraitLicenseUrl: string | null
   portraitAttributionRequired: boolean | null
-  role: 'main' | 'sire' | 'dam' | 'ancestor' | 'offspring'
+  role: 'main' | 'sire' | 'dam' | 'ancestor' | 'offspring' | 'sibling'
 }
 
 const firstClaim = (entity: WikidataEntity, property: string): unknown => {
@@ -179,7 +179,7 @@ export const SECRETARIAT_IMPORT = {
 }
 
 
-export type PedigreeDirection = 'ancestors' | 'offspring'
+export type PedigreeDirection = 'ancestors' | 'offspring' | 'siblings'
 export type HorseSearchCandidate = { id: string; label: string; description: string }
 export type DiscoveredHorse = {
   horse: HorseImportPreview
@@ -228,7 +228,7 @@ async function findOffspring(parentIds: string[]): Promise<Array<{ childId: stri
   if (!parentIds.length) return []
   const values = parentIds.map((id) => 'wd:' + id).join(' ')
   const query = 'SELECT DISTINCT ?child ?parent WHERE { VALUES ?parent { ' + values +
-    ' } ?child wdt:P22|wdt:P25 ?parent . ?child wdt:P31/wdt:P279* wd:Q726 . } LIMIT 100'
+    ' } ?child wdt:P22|wdt:P25 ?parent . ?child wdt:P31/wdt:P279* wd:Q726 . } LIMIT 1000'
   const url = new URL('https://query.wikidata.org/sparql')
   url.search = new URLSearchParams({ query, format: 'json' }).toString()
   const result = await fetchJson<{ results?: { bindings?: Array<{ child?: { value: string }; parent?: { value: string } }> } }>(url.toString())
@@ -247,7 +247,7 @@ export async function discoverHorseFamily(
 ): Promise<DiscoveredHorse[]> {
   if (!/^Q\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
   if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
-  if (!Number.isInteger(maxHorses) || maxHorses < 2 || maxHorses > 50) throw new Error('The maximum horse count must be between 2 and 50.')
+  if (!Number.isInteger(maxHorses) || maxHorses < 2 || maxHorses > 200) throw new Error('The maximum horse count must be between 2 and 200.')
 
   const records = new Map<string, { generation: number; sireId: string | null; damId: string | null }>()
   records.set(rootId, { generation: 0, sireId: null, damId: null })
@@ -272,8 +272,15 @@ export async function discoverHorseFamily(
       }
       frontier = next
     } else {
-      const children = await findOffspring(frontier)
-      const next = [...new Set(children.map((item) => item.childId))]
+      let parentIds = frontier
+      if (direction === 'siblings' && generation === 1) {
+        const rootEntity = (await fetchEntities([rootId]))[rootId]
+        if (!rootEntity) throw new Error('The selected horse could not be loaded from Wikidata.')
+        parentIds = [...new Set([...allClaimIds(rootEntity, 'P22'), ...allClaimIds(rootEntity, 'P25')])]
+      }
+      if (direction === 'siblings' && generation > 1) break
+      const children = await findOffspring(parentIds)
+      const next = [...new Set(children.map((item) => item.childId)).filter((id) => direction !== 'siblings' || id !== rootId)]
       const available = next.filter((id) => !records.has(id)).slice(0, Math.max(0, maxHorses - records.size))
       const childEntities = await fetchEntities(available)
       for (const childId of available) {
@@ -296,7 +303,8 @@ export async function discoverHorseFamily(
     const batchPreviews = await Promise.all(batch.map(async (id) => {
       const record = records.get(id)!
       const role: HorseImportPreview['role'] = id === rootId ? 'main' :
-        direction === 'ancestors' ? (record.generation === 1 ? 'sire' : 'ancestor') : 'offspring'
+        direction === 'ancestors' ? (record.generation === 1 ? 'sire' : 'ancestor') :
+        direction === 'siblings' ? 'sibling' : 'offspring'
       const horse = await fetchHorsePreview(id, role).catch(() => null)
       return horse ? { horse, generation: record.generation, sireWikidataId: record.sireId, damWikidataId: record.damId } : null
     }))
