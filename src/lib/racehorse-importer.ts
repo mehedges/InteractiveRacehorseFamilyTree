@@ -261,7 +261,7 @@ async function findOffspringPage(parentIds: string[], offset: number, limit = 50
   const result = await fetchJson<{ results?: { bindings?: Array<{ child?: { value: string } }> } }>(url.toString())
   return (result.results?.bindings ?? []).flatMap((binding) => {
     const id = binding.child?.value.split('/').pop()
-    return id && /^Q\\d+$/.test(id) ? [id] : []
+    return id && /^Q\d+$/.test(id) ? [id] : []
   })
 }
 
@@ -275,7 +275,7 @@ export async function discoverOffspringBatch(
   generations: number,
   cursor?: OffspringDiscoveryCursor | null,
 ): Promise<{ candidates: OffspringCandidate[]; nextCursor: OffspringDiscoveryCursor | null }> {
-  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!/^Q\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
   if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
 
   let state: OffspringDiscoveryCursor = cursor ? {
@@ -288,7 +288,7 @@ export async function discoverOffspringBatch(
 
   if (!Number.isInteger(state.generation) || state.generation < 1 || state.generation > generations ||
       !Number.isInteger(state.offset) || state.offset < 0 ||
-      [...state.frontier, ...state.nextFrontier, ...state.seen].some((id) => !/^Q\\d+$/.test(id))) {
+      [...state.frontier, ...state.nextFrontier, ...state.seen].some((id) => !/^Q\d+$/.test(id))) {
     throw new Error('The discovery cursor is invalid. Start a new discovery.')
   }
 
