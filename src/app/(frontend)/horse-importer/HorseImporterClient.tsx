@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { importSecretariat, previewSecretariat } from './actions'
+import { enrichExistingSecretariat, importSecretariat, previewSecretariat } from './actions'
 import type { HorseImportPreview } from '@/lib/racehorse-importer'
 
 export default function HorseImporterClient() {
@@ -15,6 +15,18 @@ export default function HorseImporterClient() {
       const result = await previewSecretariat()
       if (result.success) setHorses(result.data)
       else setMessage(result.error)
+    })
+  }
+  const handleEnrich = () => {
+    setMessage(null)
+    startTransition(async () => {
+      const result = await enrichExistingSecretariat()
+      if (result.success) {
+        const data = result.data
+        setMessage('Missing fields filled for: ' + (data.updated.join(', ') || 'none') +
+          '. Already complete: ' + (data.unchanged.join(', ') || 'none') +
+          '. Not found in CMS: ' + (data.notFound.join(', ') || 'none') + '.')
+      } else setMessage(result.error)
     })
   }
   const handleImport = () => {
@@ -96,6 +108,9 @@ export default function HorseImporterClient() {
             <div className="rounded-lg bg-blue-50 p-4 text-sm leading-6 text-blue-950">
               <strong>Image safety:</strong> Portrait candidates come from the horse's Wikidata Commons image claim. Creator and license details are shown when supplied by Commons. Images are not uploaded to Media or attached to horse records yet; review each file's license and attribution before reuse.
             </div>
+            <button type="button" onClick={handleEnrich} disabled={isPending} className="w-full rounded-lg border border-amber-700 px-4 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50">
+              {isPending ? 'Updating…' : 'Fill missing fields on existing records'}
+            </button>
             <button type="button" onClick={handleImport} disabled={isPending} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50">
               {isPending ? 'Importing…' : 'Import Secretariat and both parents'}
             </button>
@@ -103,7 +118,7 @@ export default function HorseImporterClient() {
         )}
       </section>
       <p className="mt-6 text-xs leading-5 text-zinc-500">
-        Import creates missing horse records only. Existing records are never overwritten. The two parent records are created first, then linked to Secretariat through the existing sire and dam relationships.
+        Enrichment only fills blank text/date/sex fields; it never overwrites populated values. Import creates missing horse records only. Portrait images remain preview-only until their licenses and attribution are reviewed.
       </p>
     </main>
   )
