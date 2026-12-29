@@ -77,11 +77,23 @@ export default function HorseImporterClient() {
       if (direction === 'mares' || direction === 'stallions') {
         const result = await previewBreedingPartners(rootHorse.id, direction === 'mares' ? 'Mare' : 'Stallion', partnerOffset)
         if (result.success) {
-          setDiscovery(result.data.horses)
+          setDiscovery((current) => [...(current ?? []), ...result.data.horses])
           setPartnerOffset(result.data.nextOffset ?? 0)
           setSkippedExistingCount((count) => count + result.data.skippedExistingCount)
-          setSelectedIds(result.data.horses.map((item) => item.horse.wikidataId))
+          setSelectedIds((current) => [...new Set([...current, ...result.data.horses.map((item) => item.horse.wikidataId)])])
           setDiscoveryMessage('Loaded ' + result.data.horses.length + ' additional documented breeding partners; skipped ' + result.data.skippedExistingCount + ' already in the CMS.')
+        } else setDiscoveryMessage(result.error)
+        return
+      }
+      if (direction === 'ancestors') {
+        const nextLimit = Math.min(maxHorses + 50, 200)
+        if (nextLimit === maxHorses) return
+        const result = await previewHorseFamily(rootHorse.id, direction, generations, nextLimit)
+        if (result.success) {
+          setDiscovery(result.data)
+          setMaxHorses(nextLimit)
+          setSelectedIds((current) => [...new Set([...current, ...result.data.map((item) => item.horse.wikidataId)])])
+          setDiscoveryMessage('Expanded ancestor discovery to ' + nextLimit + ' total horses. ' + result.data.length + ' records are available to review.')
         } else setDiscoveryMessage(result.error)
         return
       }
@@ -222,7 +234,7 @@ export default function HorseImporterClient() {
               </label>
             ))}
             <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring and breeding-partner discovery depend on documented Wikidata parentage; breeding partners are inferred from known offspring and do not represent every recorded mating.</div>
-            {((direction === 'offspring' && offspringCursor) || ((direction === 'mares' || direction === 'stallions') && partnerOffset > 0)) && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 50 horses'}</button>}
+            {((direction === 'offspring' && offspringCursor) || ((direction === 'mares' || direction === 'stallions') && partnerOffset > 0) || (direction === 'ancestors' && maxHorses < 200 && discovery.length >= maxHorses)) && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : direction === 'ancestors' ? 'Load more ancestors (up to 50 more)' : 'Load next batch of up to 50 horses'}</button>}
             {(direction === 'offspring' || direction === 'mares' || direction === 'stallions') && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
             <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
           </div>
