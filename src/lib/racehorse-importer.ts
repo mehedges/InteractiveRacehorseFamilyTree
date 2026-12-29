@@ -280,7 +280,7 @@ export async function discoverHorseFamily(
       }
       if (direction === 'siblings' && generation > 1) break
       const children = await findOffspring(parentIds)
-      const next = [...new Set(children.map((item) => item.childId)).filter((id) => direction !== 'siblings' || id !== rootId)]
+      const next = [...new Set(children.map((item) => item.childId))].filter((id) => direction !== 'siblings' || id !== rootId)
       const available = next.filter((id) => !records.has(id)).slice(0, Math.max(0, maxHorses - records.size))
       const childEntities = await fetchEntities(available)
       for (const childId of available) {
