@@ -262,10 +262,12 @@ export async function discoverBreedingPartners(
   if (!Number.isInteger(offset) || offset < 0) throw new Error('The breeding-partner page is invalid.')
   const partnerProperty = partnerSex === 'Mare' ? 'P25' : 'P22'
   const rootProperty = partnerSex === 'Mare' ? 'P22' : 'P25'
-  const sexId = partnerSex === 'Mare' ? 'Q6581072' : 'Q6581097'
+  // The parent properties themselves identify the partner's role:
+  // P25 is the mother (mare) and P22 is the father (stallion).
+  // Avoid requiring P21/P31 classifications: Wikidata often omits those
+  // statements for otherwise valid racehorses.
   const query = 'SELECT DISTINCT ?partner WHERE { ?child wdt:' + rootProperty + ' wd:' + rootId +
-    ' ; wdt:' + partnerProperty + ' ?partner . ?partner wdt:P21 wd:' + sexId +
-    ' ; wdt:P31/wdt:P279* wd:Q726 . } ORDER BY ?partner LIMIT ' + limit + ' OFFSET ' + offset
+    ' ; wdt:' + partnerProperty + ' ?partner . } ORDER BY ?partner LIMIT ' + limit + ' OFFSET ' + offset
   const url = new URL('https://query.wikidata.org/sparql')
   url.search = new URLSearchParams({ query, format: 'json' }).toString()
   const result = await fetchJson<{ results?: { bindings?: Array<{ partner?: { value: string } }> } }>(url.toString())

@@ -191,7 +191,7 @@ export async function previewBreedingPartners(
     for (let index = 0; index < newCandidates.length; index += 3) {
       const group = newCandidates.slice(index, index + 3)
       const previews = await Promise.all(group.map(async (item) => {
-        const horse = await fetchHorsePreview(item.wikidataId, 'mate').catch(() => null)
+        const horse = await fetchHorsePreview(item.wikidataId, 'mate', partnerSex).catch(() => null)
         return horse ? { horse, generation: 1, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
       }))
       horses.push(...previews.filter((item): item is NonNullable<typeof item> => item !== null))
