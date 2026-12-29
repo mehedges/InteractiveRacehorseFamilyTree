@@ -71,7 +71,7 @@ export default function HorseImporterClient() {
   }
 
   const handleLoadMore = () => {
-    if (!rootHorse || !offspringCursor) return
+    if (!rootHorse || (direction === 'offspring' && !offspringCursor) || ((direction === 'mares' || direction === 'stallions') && partnerOffset <= 0)) return
     setDiscoveryMessage(null)
     startTransition(async () => {
       if (direction === 'mares' || direction === 'stallions') {
