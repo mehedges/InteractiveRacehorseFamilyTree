@@ -65,13 +65,13 @@ export default function HorseImporterClient() {
     startTransition(async () => {
       const result = await previewOffspringBatch(rootHorse.id, generations, offspringCursor)
       if (result.success) {
-        setDiscovery((current) => [...(current ?? []), ...result.data.horses])
+        setDiscovery(result.data.horses)
         setOffspringCursor(result.data.nextCursor)
         setSkippedExistingCount((count) => count + result.data.skippedExistingCount)
         setDiscoveryMessage(result.data.horses.length === 0
           ? 'This batch contained no new horses. Skipped ' + result.data.skippedExistingCount + ' already in the CMS.'
           : 'Added ' + result.data.horses.length + ' new horses. Skipped ' + result.data.skippedExistingCount + ' already in the CMS.')
-        setSelectedIds((current) => [...current, ...result.data.horses.map((item) => item.horse.wikidataId)])
+        setSelectedIds(result.data.horses.map((item) => item.horse.wikidataId))
       } else setDiscoveryMessage(result.error)
     })
   }
@@ -84,7 +84,7 @@ export default function HorseImporterClient() {
         if (result.success) {
           setDiscoveryMessage('Import complete. Created: ' + (result.data.created.join(', ') || 'none') +
             '. Already in CMS: ' + (result.data.reused.join(', ') || 'none') + '.')
-          setDiscovery(null)
+          setDiscovery([])
           setSelectedIds([])
         } else setDiscoveryMessage(result.error)
       } else {
@@ -151,7 +151,7 @@ export default function HorseImporterClient() {
               </label>
               {direction === 'offspring' ? (
                 <div className="text-sm">Batch size
-                  <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
+                  <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 10 new horses per load</p>
                 </div>
               ) : (
                 <label className="text-sm">Maximum horses
@@ -190,7 +190,7 @@ export default function HorseImporterClient() {
               </label>
             ))}
             <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring discovery is limited to horse-class items with documented Wikidata father/mother relationships, so incomplete or missing parentage may not appear.</div>
-            {direction === 'offspring' && offspringCursor && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 50 horses'}</button>}
+            {direction === 'offspring' && offspringCursor && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 10 horses'}</button>}
             {direction === 'offspring' && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
             <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
           </div>
