@@ -259,7 +259,7 @@ export type OffspringCandidate = {
   damWikidataId: string | null
 }
 
-async function findOffspringPage(parentIds: string[], offset: number, limit = 50): Promise<string[]> {
+async function findOffspringPage(parentIds: string[], offset: number, limit = 10): Promise<string[]> {
   if (!parentIds.length) return []
   const values = parentIds.map((id) => 'wd:' + id).join(' ')
   const query = 'SELECT DISTINCT ?child WHERE { VALUES ?parent { ' + values +
@@ -301,7 +301,7 @@ export async function discoverOffspringBatch(
   }
 
   while (state.generation <= generations) {
-    const ids = await findOffspringPage(state.frontier, state.offset, 50)
+    const ids = await findOffspringPage(state.frontier, state.offset, 10)
     if (ids.length === 0) {
       if (state.generation >= generations || state.nextFrontier.length === 0) {
         return { candidates: [], nextCursor: null }
@@ -332,7 +332,7 @@ export async function discoverOffspringBatch(
 
     // A short page means this generation is exhausted; the next request can
     // begin at the following generation without making an extra empty query.
-    if (ids.length < 50) {
+    if (ids.length < 10) {
       if (state.generation >= generations || state.nextFrontier.length === 0) {
         return { candidates, nextCursor: null }
       }
