@@ -174,8 +174,8 @@ export async function importNewOffspring(
   try {
     const { payload, user } = await getAdminContext()
     const ids = [...new Set(selectedIds)]
-    if (!ids.length || ids.length > 50 || ids.some((id) => !/^Q\d+$/.test(id))) {
-      throw new Error('Select between 1 and 50 valid horse records per import batch.')
+    if (!ids.length || ids.length > 10 || ids.some((id) => !/^Q\d+$/.test(id))) {
+      throw new Error('Select between 1 and 10 valid horse records per import batch.')
     }
 
     const parentage = await fetchHorseParentIds(ids)
