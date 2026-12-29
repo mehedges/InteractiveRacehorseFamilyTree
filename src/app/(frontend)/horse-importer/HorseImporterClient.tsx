@@ -19,13 +19,15 @@ export default function HorseImporterClient() {
   const [skippedExistingCount, setSkippedExistingCount] = useState(0)
   const [partnerOffset, setPartnerOffset] = useState(0)
   const [ancestorHasMore, setAncestorHasMore] = useState(true)
+  const [countryBackfillPage, setCountryBackfillPage] = useState(1)
+  const [countryBackfillHasMore, setCountryBackfillHasMore] = useState(true)
 
 
   const handleCountryBackfill = () => {
     setDiscoveryMessage(null)
     startTransition(async () => {
-      const result = await backfillMissingCountries()
-      if (result.success) setDiscoveryMessage('Country update complete. Filled: ' + (result.data.updated.join(', ') || 'none') + '. No country source found for: ' + (result.data.unavailable.join(', ') || 'none') + '.')
+      const result = await backfillMissingCountries(countryBackfillPage)
+      if (result.success) { setCountryBackfillPage(result.data.nextPage ?? countryBackfillPage); setCountryBackfillHasMore(result.data.nextPage !== null); setDiscoveryMessage('Batch complete. Updated ' + result.data.updated.length + ' horses. Click again for the next batch.') }
       else setDiscoveryMessage(result.error)
     })
   }
@@ -165,8 +167,8 @@ export default function HorseImporterClient() {
         <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-600">
           Stage 2: retrieve horse details and Wikimedia Commons portrait candidates. Review image credits and licenses before storing any image in the CMS.
         </p>
-        <button type="button" onClick={handleCountryBackfill} disabled={isPending} className="mt-4 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 disabled:opacity-50">
-          {isPending ? 'Checking countries…' : 'Fill missing countries on existing horses'}
+        <button type="button" onClick={handleCountryBackfill} disabled={isPending || !countryBackfillHasMore} className="mt-4 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 disabled:opacity-50">
+          {isPending ? 'Checking countries…' : 'Fill missing countries (next batch of 8)'}
         </button>
       </div>
 
