@@ -245,7 +245,7 @@ export async function discoverHorseFamily(
   generations: number,
   maxHorses: number,
 ): Promise<DiscoveredHorse[]> {
-  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!/^Q\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
   if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
   if (!Number.isInteger(maxHorses) || maxHorses < 2 || maxHorses > 50) throw new Error('The maximum horse count must be between 2 and 50.')
 
