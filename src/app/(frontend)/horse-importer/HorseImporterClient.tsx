@@ -48,10 +48,9 @@ export default function HorseImporterClient() {
         setDiscoveryMessage('Family import complete. Created: ' + (result.data.created.join(', ') || 'none') +
           '. Reused existing records: ' + (result.data.reused.join(', ') || 'none') +
           '. Not imported: ' + (result.data.skipped.join(', ') || 'none') + '.')
-        setMessage(null)
         const refreshed = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
         if (refreshed.success) setDiscovery(refreshed.data)
-      } else setMessage(result.error)
+      } else setDiscoveryMessage(result.error)
     })
   }
 
