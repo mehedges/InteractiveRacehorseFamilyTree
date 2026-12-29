@@ -6,13 +6,7 @@ export const staffOnly: Access = ({ req }) => req.user?.collection === 'admins'
 export const Horses: CollectionConfig = {
   slug: 'horses',
   admin: { useAsTitle: 'name', defaultColumns: ['name', 'foaled', 'sire', 'dam'] },
-  access: {
-    read: () => true,
-    create: staffOnly,
-    update: staffOnly,
-    // Horse records are permanent archive entries. Remove pedigree links instead of deleting records.
-    delete: () => false,
-  },
+  access: { read: () => true, create: staffOnly, update: staffOnly, delete: staffOnly },
   hooks: { afterChange: [invalidatePedigree], afterDelete: [invalidatePedigree] },
   fields: [
     { name: 'name', type: 'text', required: true },
@@ -32,7 +26,7 @@ export const Horses: CollectionConfig = {
       index: true,
       admin: { position: 'sidebar', description: 'Wikidata entity ID used to identify imported records and prevent duplicates.' },
     },
-    { name: 'sire', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true, admin: { description: 'Clear this field to unlink this horse from its sire. The horse and its offspring remain in the archive.' } },
-    { name: 'dam', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true, admin: { description: 'Clear this field to unlink this horse from its dam. The horse and its offspring remain in the archive.' } },
+    { name: 'sire', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
+    { name: 'dam', type: 'relationship', relationTo: 'horses', maxDepth: 0, index: true },
   ],
 }
