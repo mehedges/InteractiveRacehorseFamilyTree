@@ -73,11 +73,18 @@ function plainText(value?: string): string | null {
 }
 async function getLabels(ids: string[]): Promise<Record<string, string>> {
   const uniqueIds = [...new Set(ids.filter(Boolean))]
-  if (!uniqueIds.length) return {}
-  const url = new URL(WIKIDATA_API)
-  url.search = new URLSearchParams({ action: 'wbgetentities', ids: uniqueIds.join('|'), props: 'labels', languages: 'en', format: 'json', origin: '*' }).toString()
-  const result = await fetchJson<{ entities?: Record<string, WikidataEntity> }>(url.toString())
-  return Object.fromEntries(Object.entries(result.entities ?? {}).map(([id, entity]) => [id, entity.labels?.en?.value ?? id]))
+  const labels: Record<string, string> = {}
+  // Wikidata's standard wbgetentities API accepts at most 50 IDs per request.
+  for (let index = 0; index < uniqueIds.length; index += 50) {
+    const batch = uniqueIds.slice(index, index + 50)
+    const url = new URL(WIKIDATA_API)
+    url.search = new URLSearchParams({ action: 'wbgetentities', ids: batch.join('|'), props: 'labels', languages: 'en', format: 'json', origin: '*' }).toString()
+    const result = await fetchJson<{ entities?: Record<string, WikidataEntity> }>(url.toString())
+    for (const [id, entity] of Object.entries(result.entities ?? {})) {
+      labels[id] = entity.labels?.en?.value ?? id
+    }
+  }
+  return labels
 }
 async function getWikipediaInfoboxColor(title: string | null): Promise<string | null> {
   if (!title) return null
@@ -191,14 +198,19 @@ type RawWikidataEntity = WikidataEntity
 
 async function fetchEntities(ids: string[]): Promise<Record<string, RawWikidataEntity>> {
   const unique = [...new Set(ids)].filter(Boolean)
-  if (!unique.length) return {}
-  const url = new URL(WIKIDATA_API)
-  url.search = new URLSearchParams({
-    action: 'wbgetentities', ids: unique.join('|'), props: 'labels|claims|sitelinks',
-    languages: 'en', format: 'json', origin: '*',
-  }).toString()
-  const result = await fetchJson<{ entities?: Record<string, RawWikidataEntity> }>(url.toString())
-  return result.entities ?? {}
+  const entities: Record<string, RawWikidataEntity> = {}
+  // Keep each request within Wikidata's 50-entity limit for ordinary clients.
+  for (let index = 0; index < unique.length; index += 50) {
+    const batch = unique.slice(index, index + 50)
+    const url = new URL(WIKIDATA_API)
+    url.search = new URLSearchParams({
+      action: 'wbgetentities', ids: batch.join('|'), props: 'labels|claims|sitelinks',
+      languages: 'en', format: 'json', origin: '*',
+    }).toString()
+    const result = await fetchJson<{ entities?: Record<string, RawWikidataEntity> }>(url.toString())
+    Object.assign(entities, result.entities ?? {})
+  }
+  return entities
 }
 
 function allClaimIds(entity: RawWikidataEntity, property: string): string[] {
