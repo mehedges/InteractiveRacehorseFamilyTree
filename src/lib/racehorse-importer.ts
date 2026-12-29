@@ -186,6 +186,17 @@ async function getCommonsPortrait(fileName: string | null) {
   }
 }
 
+export async function fetchHorseCountry(id: string): Promise<string | null> {
+  if (!/^Q\d+$/.test(id)) throw new Error('The selected Wikidata ID is invalid.')
+  const entityUrl = 'https://www.wikidata.org/wiki/Special:EntityData/' + encodeURIComponent(id) + '.json'
+  const result = await fetchJson<{ entities?: Record<string, WikidataEntity> }>(entityUrl)
+  const entity = result.entities?.[id]
+  if (!entity) return null
+  const countryId = entityId(firstClaim(entity, 'P17')) ?? entityId(firstClaim(entity, 'P495')) ?? entityId(firstClaim(entity, 'P27'))
+  const labels = await getLabels(countryId ? [countryId] : [])
+  const title = entity.sitelinks?.enwiki?.title ?? null
+  return (countryId ? labels[countryId] ?? null : null) ?? await getWikipediaInfoboxCountry(title)
+}
 export async function fetchHorsePreview(id: string, role: HorseImportPreview['role'], knownSex?: HorseImportPreview['sex']): Promise<HorseImportPreview> {
   const entityUrl = 'https://www.wikidata.org/wiki/Special:EntityData/' + encodeURIComponent(id) + '.json'
   const entityResult = await fetchJson<{ entities?: Record<string, WikidataEntity> }>(entityUrl)
