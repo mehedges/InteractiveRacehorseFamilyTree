@@ -101,6 +101,57 @@ export async function enrichExistingSecretariat(): Promise<ActionResult<{ update
 
 
 
+export async function backfillMissingCountries(): Promise<ActionResult<{ updated: string[]; unavailable: string[] }>> {
+  try {
+    const { payload, user } = await getAdminContext()
+    const updated: string[] = []
+    const unavailable: string[] = []
+    let page = 1
+    let hasNextPage = true
+
+    while (hasNextPage) {
+      const result = await payload.find({
+        collection: 'horses',
+        where: { wikidataId: { exists: true } },
+        limit: 100,
+        page,
+        depth: 0,
+        overrideAccess: false,
+        user: user as never,
+      })
+      const missing = result.docs.filter((horse) => !horse.country?.trim() && horse.wikidataId)
+      for (let index = 0; index < missing.length; index += 2) {
+        const group = missing.slice(index, index + 2)
+        const previews = await Promise.all(group.map((horse) =>
+          fetchHorsePreview(horse.wikidataId!, 'ancestor').catch(() => null),
+        ))
+        for (let item = 0; item < group.length; item += 1) {
+          const horse = group[item]
+          const country = previews[item]?.country
+          if (!country) {
+            unavailable.push(horse.name)
+            continue
+          }
+          await payload.update({
+            collection: 'horses',
+            id: horse.id,
+            data: { country },
+            overrideAccess: false,
+            user,
+          })
+          updated.push(horse.name)
+        }
+      }
+      hasNextPage = result.hasNextPage
+      page += 1
+    }
+
+    return { success: true, data: { updated, unavailable } }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Missing country fields could not be filled.' }
+  }
+}
+
 export async function searchHorses(query: string) {
   try {
     await getAdminContext()
