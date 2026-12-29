@@ -139,7 +139,7 @@ export default function HorseImporterClient() {
           setDiscoveryMessage('Family import complete. Created: ' + (result.data.created.join(', ') || 'none') +
             '. Reused existing records: ' + (result.data.reused.join(', ') || 'none') +
             '. Not imported: ' + (result.data.skipped.join(', ') || 'none') + '.')
-          const refreshed = await previewHorseFamily(rootHorse.id, direction, generations, Math.min(maxHorses, 50))
+          const refreshed = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
           if (refreshed.success) setDiscovery(refreshed.data)
         } else setDiscoveryMessage(result.error)
       }
@@ -197,7 +197,7 @@ export default function HorseImporterClient() {
                   {[1,2,3,4,5,6].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
-              {direction === 'offspring' ? (
+              {direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? (
                 <div className="text-sm">Batch size
                   <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
                 </div>
