@@ -32,7 +32,7 @@ export type HorseImportPreview = {
   portraitLicense: string | null
   portraitLicenseUrl: string | null
   portraitAttributionRequired: boolean | null
-  role: 'main' | 'sire' | 'dam'
+  role: 'main' | 'sire' | 'dam' | 'ancestor' | 'offspring'
 }
 
 const firstClaim = (entity: WikidataEntity, property: string): unknown => {
