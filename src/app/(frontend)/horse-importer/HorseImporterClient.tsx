@@ -1,13 +1,59 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { enrichExistingSecretariat, importSecretariat, previewSecretariat } from './actions'
-import type { HorseImportPreview } from '@/lib/racehorse-importer'
+import { enrichExistingSecretariat, importHorseFamily, importSecretariat, previewHorseFamily, previewSecretariat, searchHorses } from './actions'
+import type { DiscoveredHorse, HorseImportPreview, PedigreeDirection } from '@/lib/racehorse-importer'
 
 export default function HorseImporterClient() {
   const [horses, setHorses] = useState<HorseImportPreview[] | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  const [query, setQuery] = useState('')
+  const [candidates, setCandidates] = useState<Array<{ id: string; label: string; description: string }>>([])
+  const [rootHorse, setRootHorse] = useState<{ id: string; label: string } | null>(null)
+  const [direction, setDirection] = useState<PedigreeDirection>('ancestors')
+  const [generations, setGenerations] = useState(3)
+  const [maxHorses, setMaxHorses] = useState(30)
+  const [discovery, setDiscovery] = useState<Array<DiscoveredHorse & { existingId: string | null }> | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+
+
+  const handleSearch = () => {
+    setMessage(null)
+    startTransition(async () => {
+      const result = await searchHorses(query)
+      if (result.success) {
+        setCandidates(result.data)
+        setRootHorse(null)
+        setDiscovery(null)
+      } else setMessage(result.error)
+    })
+  }
+  const handleFamilyPreview = () => {
+    if (!rootHorse) return
+    setMessage(null)
+    startTransition(async () => {
+      const result = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
+      if (result.success) {
+        setDiscovery(result.data)
+        setSelectedIds(result.data.map((item) => item.horse.wikidataId))
+      } else setMessage(result.error)
+    })
+  }
+  const handleFamilyImport = () => {
+    if (!rootHorse || !discovery) return
+    setMessage(null)
+    startTransition(async () => {
+      const result = await importHorseFamily(rootHorse.id, direction, generations, maxHorses, selectedIds)
+      if (result.success) {
+        setMessage('Family import complete. Created: ' + (result.data.created.join(', ') || 'none') +
+          '. Reused existing records: ' + (result.data.reused.join(', ') || 'none') +
+          '. Not imported: ' + (result.data.skipped.join(', ') || 'none') + '.')
+        const refreshed = await previewHorseFamily(rootHorse.id, direction, generations, maxHorses)
+        if (refreshed.success) setDiscovery(refreshed.data)
+      } else setMessage(result.error)
+    })
+  }
 
   const handlePreview = () => {
     setMessage(null)
@@ -50,6 +96,83 @@ export default function HorseImporterClient() {
           Stage 2: retrieve horse details and Wikimedia Commons portrait candidates. Review image credits and licenses before storing any image in the CMS.
         </p>
       </div>
+
+      <section className="mb-8 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <div className="mb-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">General discovery</p>
+          <h2 className="mt-2 text-xl font-semibold text-zinc-950">Find any horse and expand its family</h2>
+          <p className="mt-2 text-sm leading-6 text-zinc-600">Search Wikidata, then discover ancestors or documented offspring. Review the results before importing selected records.</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') handleSearch() }} placeholder="Search for a horse, e.g. Northern Dancer" className="min-w-0 flex-1 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm" />
+          <button type="button" onClick={handleSearch} disabled={isPending || query.trim().length < 2} className="rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">Search Wikidata</button>
+        </div>
+        {candidates.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <p className="text-sm font-semibold text-zinc-800">Search results — select the correct horse</p>
+            {candidates.map((candidate) => (
+              <button key={candidate.id} type="button" onClick={() => { setRootHorse({ id: candidate.id, label: candidate.label }); setCandidates([]); setDiscovery(null) }} className="block w-full rounded-lg border border-zinc-200 p-3 text-left hover:border-amber-600 hover:bg-amber-50">
+                <span className="block font-semibold text-zinc-900">{candidate.label}</span>
+                <span className="mt-1 block text-xs text-zinc-500">{candidate.description} · {candidate.id}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {rootHorse && (
+          <div className="mt-5 rounded-xl bg-stone-50 p-4">
+            <p className="text-sm font-semibold text-zinc-900">Selected horse: {rootHorse.label}</p>
+            <p className="mt-1 text-xs text-zinc-500">{rootHorse.id} · Verify this is the correct horse before continuing.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">Relationship direction
+                <select value={direction} onChange={(event) => { setDirection(event.target.value as PedigreeDirection); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
+                  <option value="ancestors">Ancestors</option>
+                  <option value="offspring">Offspring</option>
+                </select>
+              </label>
+              <label className="text-sm">Generations
+                <select value={generations} onChange={(event) => { setGenerations(Number(event.target.value)); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
+                  {[1,2,3,4,5,6].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="text-sm">Maximum horses
+                <select value={maxHorses} onChange={(event) => { setMaxHorses(Number(event.target.value)); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
+                  {[10,20,30,40,50].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+            </div>
+            <button type="button" onClick={handleFamilyPreview} disabled={isPending} className="mt-4 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{isPending ? 'Discovering…' : 'Discover family'}</button>
+          </div>
+        )}
+        {discovery && (
+          <div className="mt-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-zinc-900">{discovery.length} horses discovered</h3>
+              <button type="button" onClick={() => setSelectedIds(discovery.map((item) => item.horse.wikidataId))} className="text-sm text-amber-800 underline">Select all</button>
+            </div>
+            <p className="text-xs leading-5 text-zinc-500">Check the records you want to import. Existing CMS records will be reused and their populated fields and relationships will not be overwritten.</p>
+            {discovery.map((item) => (
+              <label key={item.horse.wikidataId} className="flex cursor-pointer gap-3 rounded-lg border border-zinc-200 p-3">
+                <input type="checkbox" checked={selectedIds.includes(item.horse.wikidataId)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, item.horse.wikidataId] : current.filter((id) => id !== item.horse.wikidataId))} className="mt-1"/>
+                {item.horse.portraitUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.horse.portraitUrl} alt="" className="h-16 w-14 rounded object-cover"/>
+                ) : <div className="h-16 w-14 rounded bg-stone-100"/>}
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2 font-semibold text-zinc-900">{item.horse.name}
+                    {item.existingId && <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">Already in CMS</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-zinc-500">Generation {item.generation} · {item.horse.foaled ?? 'Unknown foaling year'}{item.horse.died ? '–' + item.horse.died : ''} · {item.horse.color ?? 'Color unknown'} · {item.horse.wikidataId}</span>
+                  <span className="mt-1 block text-xs text-zinc-500">Sire: {item.sireWikidataId ?? 'Unknown'} · Dam: {item.damWikidataId ?? 'Unknown'}</span>
+                  {item.horse.portraitSourceUrl && <a href={item.horse.portraitSourceUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-1 inline-block text-xs text-amber-800 underline">Review image source and license</a>}
+                </span>
+              </label>
+            ))}
+            <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring discovery is limited to horse-class items with documented Wikidata father/mother relationships, so incomplete or missing parentage may not appear.</div>
+            <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
+          </div>
+        )}
+      </section>
+
       <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
