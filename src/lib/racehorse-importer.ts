@@ -176,3 +176,133 @@ export const SECRETARIAT_IMPORT = {
   sire: { id: 'Q4939078', sex: 'Stallion' as const, role: 'sire' as const },
   dam: { id: 'Q7560283', sex: 'Mare' as const, role: 'dam' as const },
 }
+
+
+export type PedigreeDirection = 'ancestors' | 'offspring'
+export type HorseSearchCandidate = { id: string; label: string; description: string }
+export type DiscoveredHorse = {
+  horse: HorseImportPreview
+  generation: number
+  sireWikidataId: string | null
+  damWikidataId: string | null
+}
+type RawWikidataEntity = WikidataEntity
+
+async function fetchEntities(ids: string[]): Promise<Record<string, RawWikidataEntity>> {
+  const unique = [...new Set(ids)].filter(Boolean)
+  if (!unique.length) return {}
+  const url = new URL(WIKIDATA_API)
+  url.search = new URLSearchParams({
+    action: 'wbgetentities', ids: unique.join('|'), props: 'labels|claims|sitelinks',
+    languages: 'en', format: 'json', origin: '*',
+  }).toString()
+  const result = await fetchJson<{ entities?: Record<string, RawWikidataEntity> }>(url.toString())
+  return result.entities ?? {}
+}
+
+function allClaimIds(entity: RawWikidataEntity, property: string): string[] {
+  return (entity.claims?.[property] ?? [])
+    .filter((claim) => claim.rank !== 'deprecated')
+    .map((claim) => entityId(claim.mainsnak?.datavalue?.value))
+    .filter((id): id is string => Boolean(id))
+}
+
+export async function searchWikidataHorses(query: string): Promise<HorseSearchCandidate[]> {
+  const trimmed = query.trim()
+  if (trimmed.length < 2 || trimmed.length > 100) throw new Error('Enter at least two characters to search.')
+  const url = new URL(WIKIDATA_API)
+  url.search = new URLSearchParams({
+    action: 'wbsearchentities', search: trimmed, language: 'en', uselang: 'en',
+    type: 'item', limit: '10', format: 'json', origin: '*',
+  }).toString()
+  const result = await fetchJson<{ search?: Array<{ id: string; label?: string; description?: string }> }>(url.toString())
+  return (result.search ?? []).map((item) => ({
+    id: item.id,
+    label: item.label ?? item.id,
+    description: item.description ?? 'No description supplied by Wikidata',
+  }))
+}
+
+async function findOffspring(parentIds: string[]): Promise<Array<{ childId: string; parentId: string }>> {
+  if (!parentIds.length) return []
+  const values = parentIds.map((id) => 'wd:' + id).join(' ')
+  const query = 'SELECT DISTINCT ?child ?parent WHERE { VALUES ?parent { ' + values +
+    ' } ?child wdt:P22|wdt:P25 ?parent . ?child wdt:P31/wdt:P279* wd:Q726 . } LIMIT 100'
+  const url = new URL('https://query.wikidata.org/sparql')
+  url.search = new URLSearchParams({ query, format: 'json' }).toString()
+  const result = await fetchJson<{ results?: { bindings?: Array<{ child?: { value: string }; parent?: { value: string } }> } }>(url.toString())
+  return (result.results?.bindings ?? []).flatMap((binding) => {
+    const childId = binding.child?.value.split('/').pop()
+    const parentId = binding.parent?.value.split('/').pop()
+    return childId && parentId ? [{ childId, parentId }] : []
+  })
+}
+
+export async function discoverHorseFamily(
+  rootId: string,
+  direction: PedigreeDirection,
+  generations: number,
+  maxHorses: number,
+): Promise<DiscoveredHorse[]> {
+  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
+  if (!Number.isInteger(maxHorses) || maxHorses < 2 || maxHorses > 50) throw new Error('The maximum horse count must be between 2 and 50.')
+
+  const records = new Map<string, { generation: number; sireId: string | null; damId: string | null }>()
+  records.set(rootId, { generation: 0, sireId: null, damId: null })
+  let frontier = [rootId]
+
+  for (let generation = 1; generation <= generations && frontier.length && records.size < maxHorses; generation++) {
+    if (direction === 'ancestors') {
+      const entities = await fetchEntities(frontier)
+      const next: string[] = []
+      for (const id of frontier) {
+        const entity = entities[id]
+        if (!entity) continue
+        const sireId = allClaimIds(entity, 'P22')[0] ?? null
+        const damId = allClaimIds(entity, 'P25')[0] ?? null
+        const current = records.get(id)
+        if (current) { current.sireId = sireId; current.damId = damId }
+        for (const parentId of [sireId, damId]) {
+          if (!parentId || records.has(parentId) || records.size >= maxHorses) continue
+          records.set(parentId, { generation, sireId: null, damId: null })
+          next.push(parentId)
+        }
+      }
+      frontier = next
+    } else {
+      const children = await findOffspring(frontier)
+      const next = [...new Set(children.map((item) => item.childId))]
+      const available = next.filter((id) => !records.has(id)).slice(0, Math.max(0, maxHorses - records.size))
+      const childEntities = await fetchEntities(available)
+      for (const childId of available) {
+        const entity = childEntities[childId]
+        if (!entity) continue
+        records.set(childId, {
+          generation,
+          sireId: allClaimIds(entity, 'P22')[0] ?? null,
+          damId: allClaimIds(entity, 'P25')[0] ?? null,
+        })
+      }
+      frontier = available
+    }
+  }
+
+  const ids = [...records.keys()]
+  const previews: DiscoveredHorse[] = []
+  for (let index = 0; index < ids.length; index += 4) {
+    const batch = ids.slice(index, index + 4)
+    const batchPreviews = await Promise.all(batch.map(async (id) => {
+      const record = records.get(id)!
+      const role: HorseImportPreview['role'] = id === rootId ? 'main' :
+        direction === 'ancestors' ? (record.generation === 1 ? 'sire' : 'ancestor') : 'offspring'
+      const horse = await fetchHorsePreview(id, role).catch(() => null)
+      return horse ? { horse, generation: record.generation, sireWikidataId: record.sireId, damWikidataId: record.damId } : null
+    }))
+    previews.push(...batchPreviews.filter((item): item is DiscoveredHorse => item !== null))
+  }
+
+  return previews.sort((a, b) => direction === 'ancestors'
+    ? b.generation - a.generation || a.horse.name.localeCompare(b.horse.name)
+    : a.generation - b.generation || a.horse.name.localeCompare(b.horse.name))
+}
