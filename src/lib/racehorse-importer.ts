@@ -220,6 +220,14 @@ function allClaimIds(entity: RawWikidataEntity, property: string): string[] {
     .filter((id): id is string => Boolean(id))
 }
 
+export async function fetchHorseParentIds(ids: string[]): Promise<Record<string, { sireWikidataId: string | null; damWikidataId: string | null }>> {
+  const entities = await fetchEntities(ids)
+  return Object.fromEntries(Object.entries(entities).map(([id, entity]) => [id, {
+    sireWikidataId: allClaimIds(entity, 'P22')[0] ?? null,
+    damWikidataId: allClaimIds(entity, 'P25')[0] ?? null,
+  }]))
+}
+
 export async function searchWikidataHorses(query: string): Promise<HorseSearchCandidate[]> {
   const trimmed = query.trim()
   if (trimmed.length < 2 || trimmed.length > 100) throw new Error('Enter at least two characters to search.')
