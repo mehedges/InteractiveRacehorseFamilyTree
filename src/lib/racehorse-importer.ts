@@ -32,7 +32,7 @@ export type HorseImportPreview = {
   portraitLicense: string | null
   portraitLicenseUrl: string | null
   portraitAttributionRequired: boolean | null
-  role: 'main' | 'sire' | 'dam' | 'ancestor' | 'offspring' | 'sibling'
+  role: 'main' | 'sire' | 'dam' | 'ancestor' | 'offspring' | 'sibling' | 'mate'
 }
 
 const firstClaim = (entity: WikidataEntity, property: string): unknown => {
@@ -186,7 +186,7 @@ export const SECRETARIAT_IMPORT = {
 }
 
 
-export type PedigreeDirection = 'ancestors' | 'offspring' | 'siblings'
+export type PedigreeDirection = 'ancestors' | 'offspring' | 'siblings' | 'mares' | 'stallions'
 export type HorseSearchCandidate = { id: string; label: string; description: string }
 export type DiscoveredHorse = {
   horse: HorseImportPreview
@@ -226,6 +226,41 @@ export async function fetchHorseParentIds(ids: string[]): Promise<Record<string,
     sireWikidataId: allClaimIds(entity, 'P22')[0] ?? null,
     damWikidataId: allClaimIds(entity, 'P25')[0] ?? null,
   }]))
+}
+
+export async function discoverBreedingPartners(
+  rootId: string,
+  partnerSex: 'Mare' | 'Stallion',
+  offset = 0,
+  limit = 50,
+): Promise<{ candidates: OffspringCandidate[]; nextOffset: number | null }> {
+  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+  if (!Number.isInteger(offset) || offset < 0) throw new Error('The breeding-partner page is invalid.')
+  const partnerProperty = partnerSex === 'Mare' ? 'P25' : 'P22'
+  const rootProperty = partnerSex === 'Mare' ? 'P22' : 'P25'
+  const sexId = partnerSex === 'Mare' ? 'Q6581072' : 'Q6581097'
+  const query = 'SELECT DISTINCT ?partner WHERE { ?child wdt:' + rootProperty + ' wd:' + rootId +
+    ' ; wdt:' + partnerProperty + ' ?partner . ?partner wdt:P21 wd:' + sexId +
+    ' ; wdt:P31/wdt:P279* wd:Q726 . } ORDER BY ?partner LIMIT ' + limit + ' OFFSET ' + offset
+  const url = new URL('https://query.wikidata.org/sparql')
+  url.search = new URLSearchParams({ query, format: 'json' }).toString()
+  const result = await fetchJson<{ results?: { bindings?: Array<{ partner?: { value: string } }> } }>(url.toString())
+  const ids = (result.results?.bindings ?? []).flatMap((binding) => {
+    const id = binding.partner?.value.split('/').pop()
+    return id && /^Q\\d+$/.test(id) && id !== rootId ? [id] : []
+  })
+  const entities = await fetchEntities(ids)
+  const candidates = ids.flatMap((id) => {
+    const entity = entities[id]
+    if (!entity) return []
+    return [{
+      wikidataId: id,
+      generation: 1,
+      sireWikidataId: allClaimIds(entity, 'P22')[0] ?? null,
+      damWikidataId: allClaimIds(entity, 'P25')[0] ?? null,
+    }]
+  })
+  return { candidates, nextOffset: ids.length === limit ? offset + ids.length : null }
 }
 
 export async function searchWikidataHorses(query: string): Promise<HorseSearchCandidate[]> {
