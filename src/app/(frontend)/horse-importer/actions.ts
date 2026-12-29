@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { discoverHorseFamily, discoverOffspringBatch, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
+import { discoverHorseFamily, discoverOffspringBatch, discoverBreedingPartners, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -145,8 +145,8 @@ export async function previewOffspringBatch(
     const newCandidates = batch.candidates.filter((item) => !existingIds.has(item.wikidataId))
 
     const horses: Array<{ horse: HorseImportPreview; generation: number; sireWikidataId: string | null; damWikidataId: string | null; existingId: null }> = []
-    for (let index = 0; index < newCandidates.length; index += 4) {
-      const group = newCandidates.slice(index, index + 4)
+    for (let index = 0; index < newCandidates.length; index += 8) {
+      const group = newCandidates.slice(index, index + 8)
       const previews = await Promise.all(group.map(async (item) => {
         const horse = await fetchHorsePreview(item.wikidataId, 'offspring').catch(() => null)
         return horse ? { horse, generation: item.generation, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
@@ -165,6 +165,43 @@ export async function previewOffspringBatch(
     }
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Offspring discovery failed.' }
+  }
+}
+
+export async function previewBreedingPartners(
+  rootId: string,
+  partnerSex: 'Mare' | 'Stallion',
+  offset: number,
+) {
+  try {
+    const { payload, user } = await getAdminContext()
+    const batch = await discoverBreedingPartners(rootId, partnerSex, offset, 50)
+    const ids = batch.candidates.map((item) => item.wikidataId)
+    const existingResult = ids.length ? await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { in: ids } },
+      limit: 100,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    }) : { docs: [] as Horse[] }
+    const existingIds = new Set(existingResult.docs.map((doc) => doc.wikidataId).filter((id): id is string => Boolean(id)))
+    const newCandidates = batch.candidates.filter((item) => !existingIds.has(item.wikidataId))
+    const horses: Array<{ horse: HorseImportPreview; generation: number; sireWikidataId: string | null; damWikidataId: string | null; existingId: null }> = []
+    for (let index = 0; index < newCandidates.length; index += 8) {
+      const group = newCandidates.slice(index, index + 8)
+      const previews = await Promise.all(group.map(async (item) => {
+        const horse = await fetchHorsePreview(item.wikidataId, 'mate').catch(() => null)
+        return horse ? { horse, generation: 1, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
+      }))
+      horses.push(...previews.filter((item): item is NonNullable<typeof item> => item !== null))
+    }
+    return {
+      success: true as const,
+      data: { horses, skippedExistingCount: existingIds.size, nextOffset: batch.nextOffset },
+    }
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Breeding-partner discovery failed.' }
   }
 }
 
