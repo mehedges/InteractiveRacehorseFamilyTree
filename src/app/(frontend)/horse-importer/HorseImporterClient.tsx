@@ -231,7 +231,7 @@ export default function HorseImporterClient() {
                   <span className="flex flex-wrap items-center gap-2 font-semibold text-zinc-900">{item.horse.name}
                     {item.existingId && <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">Already in CMS</span>}
                   </span>
-                  <span className="mt-1 block text-xs text-zinc-500">Generation {item.generation} · {item.horse.foaled ?? 'Unknown foaling year'}{item.horse.died ? '–' + item.horse.died : ''} · {item.horse.color ?? 'Color unknown'} · {item.horse.wikidataId}</span>
+                  <span className="mt-1 block text-xs text-zinc-500">Generation {item.generation} · {item.horse.foaled ?? 'Unknown foaling year'}{item.horse.died ? '–' + item.horse.died : ''} · {item.horse.color ?? 'Color unknown'} · {item.horse.country ?? 'Country unknown'} · {item.horse.wikidataId}</span>
                   <span className="mt-1 block text-xs text-zinc-500">Sire: {item.sireWikidataId ?? 'Unknown'} · Dam: {item.damWikidataId ?? 'Unknown'}</span>
                   {item.horse.portraitSourceUrl && <a href={item.horse.portraitSourceUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-1 inline-block text-xs text-amber-800 underline">Review image source and license</a>}
                 </span>
