@@ -117,14 +117,6 @@ export default function HorseImporterClient() {
           '. Already in CMS: ' + (reused.join(', ') || 'none') + '.')
         setDiscovery([])
         setSelectedIds([])
-      } else if (direction === 'offspring') {
-        const result = await importNewOffspring(selectedIds)
-        if (result.success) {
-          setDiscoveryMessage('Import complete. Created: ' + (result.data.created.join(', ') || 'none') +
-            '. Already in CMS: ' + (result.data.reused.join(', ') || 'none') + '.')
-          setDiscovery([])
-          setSelectedIds([])
-        } else setDiscoveryMessage(result.error)
       } else {
         const result = await importHorseFamily(rootHorse.id, direction, generations, Math.min(maxHorses, 50), selectedIds)
         if (result.success) {
