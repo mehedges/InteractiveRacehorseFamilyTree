@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { importHorseFamily, importNewOffspring, previewHorseFamily, previewOffspringBatch, searchHorses } from './actions'
+import { importHorseFamily, importNewOffspring, previewBreedingPartners, previewHorseFamily, previewOffspringBatch, searchHorses } from './actions'
 import type { DiscoveredHorse, OffspringDiscoveryCursor, PedigreeDirection } from '@/lib/racehorse-importer'
 
 export default function HorseImporterClient() {
@@ -17,6 +17,7 @@ export default function HorseImporterClient() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [offspringCursor, setOffspringCursor] = useState<OffspringDiscoveryCursor | null>(null)
   const [skippedExistingCount, setSkippedExistingCount] = useState(0)
+  const [partnerOffset, setPartnerOffset] = useState(0)
 
 
   const handleSearch = () => {
@@ -37,6 +38,7 @@ export default function HorseImporterClient() {
     setSelectedIds([])
     setOffspringCursor(null)
     setSkippedExistingCount(0)
+    setPartnerOffset(0)
     startTransition(async () => {
       if (direction === 'offspring') {
         const result = await previewOffspringBatch(rootHorse.id, generations, null)
@@ -48,6 +50,15 @@ export default function HorseImporterClient() {
           setDiscoveryMessage(result.data.horses.length === 0
             ? 'No new horses in this batch. Skipped ' + result.data.skippedExistingCount + ' horses already in the CMS.'
             : 'Found ' + result.data.horses.length + ' new horses. Skipped ' + result.data.skippedExistingCount + ' already in the CMS.')
+        } else setDiscoveryMessage(result.error)
+      } else if (direction === 'mares' || direction === 'stallions') {
+        const result = await previewBreedingPartners(rootHorse.id, direction === 'mares' ? 'Mare' : 'Stallion', 0)
+        if (result.success) {
+          setDiscovery(result.data.horses)
+          setPartnerOffset(result.data.nextOffset ?? 0)
+          setSkippedExistingCount(result.data.skippedExistingCount)
+          setSelectedIds(result.data.horses.map((item) => item.horse.wikidataId))
+          setDiscoveryMessage('Found ' + result.data.horses.length + ' new documented breeding partners. Skipped ' + result.data.skippedExistingCount + ' already in the CMS. Partners are inferred from recorded offspring, not a complete breeding ledger.')
         } else setDiscoveryMessage(result.error)
       } else {
         const result = await previewHorseFamily(rootHorse.id, direction, generations, Math.min(maxHorses, 50))
@@ -63,6 +74,17 @@ export default function HorseImporterClient() {
     if (!rootHorse || !offspringCursor) return
     setDiscoveryMessage(null)
     startTransition(async () => {
+      if (direction === 'mares' || direction === 'stallions') {
+        const result = await previewBreedingPartners(rootHorse.id, direction === 'mares' ? 'Mare' : 'Stallion', partnerOffset)
+        if (result.success) {
+          setDiscovery(result.data.horses)
+          setPartnerOffset(result.data.nextOffset ?? 0)
+          setSkippedExistingCount((count) => count + result.data.skippedExistingCount)
+          setSelectedIds(result.data.horses.map((item) => item.horse.wikidataId))
+          setDiscoveryMessage('Loaded ' + result.data.horses.length + ' additional documented breeding partners; skipped ' + result.data.skippedExistingCount + ' already in the CMS.')
+        } else setDiscoveryMessage(result.error)
+        return
+      }
       const result = await previewOffspringBatch(rootHorse.id, generations, offspringCursor)
       if (result.success) {
         setDiscovery(result.data.horses)
@@ -79,7 +101,23 @@ export default function HorseImporterClient() {
     if (!rootHorse || !discovery || selectedIds.length === 0) return
     setDiscoveryMessage(null)
     startTransition(async () => {
-      if (direction === 'offspring') {
+      if (direction === 'offspring' || direction === 'mares' || direction === 'stallions') {
+        const created: string[] = []
+        const reused: string[] = []
+        for (let index = 0; index < selectedIds.length; index += 10) {
+          const result = await importNewOffspring(selectedIds.slice(index, index + 10))
+          if (!result.success) {
+            setDiscoveryMessage('Imported ' + created.length + ' horses before an error: ' + result.error)
+            return
+          }
+          created.push(...result.data.created)
+          reused.push(...result.data.reused)
+        }
+        setDiscoveryMessage('Import complete. Created: ' + (created.join(', ') || 'none') +
+          '. Already in CMS: ' + (reused.join(', ') || 'none') + '.')
+        setDiscovery([])
+        setSelectedIds([])
+      } else if (direction === 'offspring') {
         const result = await importNewOffspring(selectedIds)
         if (result.success) {
           setDiscoveryMessage('Import complete. Created: ' + (result.data.created.join(', ') || 'none') +
@@ -116,7 +154,7 @@ export default function HorseImporterClient() {
         <div className="mb-5">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-700">General discovery</p>
           <h2 className="mt-2 text-xl font-semibold text-zinc-950">Find any horse and expand its family</h2>
-          <p className="mt-2 text-sm leading-6 text-zinc-600">Search Wikidata, then discover ancestors or documented offspring. Review the results before importing selected records.</p>
+          <p className="mt-2 text-sm leading-6 text-zinc-600">Search Wikidata, then discover ancestors, offspring, or documented breeding partners. Review the results before importing selected records.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') handleSearch() }} placeholder="Search for a horse, e.g. Northern Dancer" className="min-w-0 flex-1 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm" />
@@ -139,9 +177,11 @@ export default function HorseImporterClient() {
             <p className="mt-1 text-xs text-zinc-500">{rootHorse.id} · Verify this is the correct horse before continuing.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <label className="text-sm">Relationship direction
-                <select value={direction} onChange={(event) => { setDirection(event.target.value as PedigreeDirection); setDiscovery(null); setOffspringCursor(null); setSelectedIds([]) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
+                <select value={direction} onChange={(event) => { setDirection(event.target.value as PedigreeDirection); setDiscovery(null); setOffspringCursor(null); setPartnerOffset(0); setSelectedIds([]) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
                   <option value="ancestors">Ancestors</option>
                   <option value="offspring">Offspring</option>
+                  <option value="mares">Mares (mates of a stallion)</option>
+                  <option value="stallions">Stallions (mates of a mare)</option>
                 </select>
               </label>
               <label className="text-sm">Generations
@@ -151,7 +191,7 @@ export default function HorseImporterClient() {
               </label>
               {direction === 'offspring' ? (
                 <div className="text-sm">Batch size
-                  <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 10 new horses per load</p>
+                  <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
                 </div>
               ) : (
                 <label className="text-sm">Maximum horses
@@ -168,10 +208,10 @@ export default function HorseImporterClient() {
         {discovery && (
           <div className="mt-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold text-zinc-900">{direction === 'offspring' ? discovery.length + ' new horses found' : discovery.length + ' horses discovered'}</h3>
+              <h3 className="font-semibold text-zinc-900">{direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? discovery.length + ' new horses found' : discovery.length + ' horses discovered'}</h3>
               <button type="button" onClick={() => setSelectedIds(discovery.map((item) => item.horse.wikidataId))} className="text-sm text-amber-800 underline">Select all</button>
             </div>
-            <p className="text-xs leading-5 text-zinc-500">Check the records you want to import. {direction === 'offspring' ? 'Horses already in your CMS are skipped before detailed previews are retrieved.' : 'Existing CMS records will be reused and their populated fields and relationships will not be overwritten.'}</p>
+            <p className="text-xs leading-5 text-zinc-500">Check the records you want to import. {direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? 'Horses already in your CMS are skipped before detailed previews are retrieved.' : 'Existing CMS records will be reused and their populated fields and relationships will not be overwritten.'}</p>
             {discovery.map((item) => (
               <label key={item.horse.wikidataId} className="flex cursor-pointer gap-3 rounded-lg border border-zinc-200 p-3">
                 <input type="checkbox" checked={selectedIds.includes(item.horse.wikidataId)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, item.horse.wikidataId] : current.filter((id) => id !== item.horse.wikidataId))} className="mt-1"/>
@@ -189,9 +229,9 @@ export default function HorseImporterClient() {
                 </span>
               </label>
             ))}
-            <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring discovery is limited to horse-class items with documented Wikidata father/mother relationships, so incomplete or missing parentage may not appear.</div>
-            {direction === 'offspring' && offspringCursor && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 10 horses'}</button>}
-            {direction === 'offspring' && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
+            <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring and breeding-partner discovery depend on documented Wikidata parentage; breeding partners are inferred from known offspring and do not represent every recorded mating.</div>
+            {((direction === 'offspring' && offspringCursor) || ((direction === 'mares' || direction === 'stallions') && partnerOffset > 0)) && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 50 horses'}</button>}
+            {(direction === 'offspring' || direction === 'mares' || direction === 'stallions') && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
             <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
           </div>
         )}
