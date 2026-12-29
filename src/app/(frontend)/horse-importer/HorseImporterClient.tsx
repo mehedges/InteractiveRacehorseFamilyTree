@@ -14,7 +14,9 @@ export default function HorseImporterClient() {
   const [generations, setGenerations] = useState(3)
   const [maxHorses, setMaxHorses] = useState(30)
   const [discovery, setDiscovery] = useState<Array<DiscoveredHorse & { existingId: string | null }> | null>(null)
-  const [selectedIds, setSelectedIds] = useState<string[]>([])\n  const [offspringCursor, setOffspringCursor] = useState<OffspringDiscoveryCursor | null>(null)\n  const [skippedExistingCount, setSkippedExistingCount] = useState(0)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [offspringCursor, setOffspringCursor] = useState<OffspringDiscoveryCursor | null>(null)
+  const [skippedExistingCount, setSkippedExistingCount] = useState(0)
 
 
   const handleSearch = () => {
@@ -147,11 +149,17 @@ export default function HorseImporterClient() {
                   {[1,2,3,4,5,6].map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
-              <label className="text-sm">Maximum horses
-                <select value={maxHorses} onChange={(event) => { setMaxHorses(Number(event.target.value)); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
-                  {[10,20,30,40,50,75,100,150,200].map((value) => <option key={value} value={value}>{value}</option>)}
-                </select>
-              </label>
+              {direction === 'offspring' ? (
+                <div className="text-sm">Batch size
+                  <p className="mt-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-zinc-700">Up to 50 candidates per load</p>
+                </div>
+              ) : (
+                <label className="text-sm">Maximum horses
+                  <select value={maxHorses} onChange={(event) => { setMaxHorses(Number(event.target.value)); setDiscovery(null) }} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2">
+                    {[10,20,30,40,50].map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
             <button type="button" onClick={handleFamilyPreview} disabled={isPending} className="mt-4 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{isPending ? 'Discovering…' : 'Discover family'}</button>
           </div>
@@ -182,7 +190,9 @@ export default function HorseImporterClient() {
               </label>
             ))}
             <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring discovery is limited to horse-class items with documented Wikidata father/mother relationships, so incomplete or missing parentage may not appear.</div>
-            {direction === 'offspring' && offspringCursor && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 50 horses'}</button>}\n            {direction === 'offspring' && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}\n            <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
+            {direction === 'offspring' && offspringCursor && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : 'Load next batch of up to 50 horses'}</button>}
+            {direction === 'offspring' && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
+            <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
           </div>
         )}
       </section>
