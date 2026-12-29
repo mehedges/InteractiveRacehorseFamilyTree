@@ -151,6 +151,7 @@ export async function fetchHorsePreview(id: string, role: HorseImportPreview['ro
 
   let sex: HorseImportPreview['sex'] = knownSex ?? null
   if (!sex && sexId === 'Q6581072') sex = 'Mare'
+  if (!sex && sexId === 'Q6581097') sex = 'Stallion'
   const honors = awardIds.map((awardId) => labels[awardId]).filter(Boolean)
   const foaled = yearFromTime(firstClaim(entity, 'P569'))
   const died = yearFromTime(firstClaim(entity, 'P570'))
