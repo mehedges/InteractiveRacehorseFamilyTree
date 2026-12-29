@@ -174,7 +174,7 @@ export async function importNewOffspring(
   try {
     const { payload, user } = await getAdminContext()
     const ids = [...new Set(selectedIds)]
-    if (!ids.length || ids.length > 50 || ids.some((id) => !/^Q\\d+$/.test(id))) {
+    if (!ids.length || ids.length > 50 || ids.some((id) => !/^Q\d+$/.test(id))) {
       throw new Error('Select between 1 and 50 valid horse records per import batch.')
     }
 
@@ -191,13 +191,13 @@ export async function importNewOffspring(
       overrideAccess: false,
       user: user as never,
     })
-    const docsByWikidataId = new Map<string, { id: string }>()
+    const docsByWikidataId = new Map<string, { id: string; name: string }>()
     for (const doc of existingResult.docs) {
       if (doc.wikidataId) docsByWikidataId.set(doc.wikidataId, doc)
     }
 
     const created: string[] = []
-    const reused = ids.filter((id) => docsByWikidataId.has(id)).map((id) => id)
+    const reused = ids.filter((id) => docsByWikidataId.has(id)).map((id) => docsByWikidataId.get(id)!.name)
     const skipped: string[] = []
     const newIds = ids.filter((id) => !docsByWikidataId.has(id))
     const previews: HorseImportPreview[] = []
