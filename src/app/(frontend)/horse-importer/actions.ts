@@ -145,8 +145,8 @@ export async function previewOffspringBatch(
     const newCandidates = batch.candidates.filter((item) => !existingIds.has(item.wikidataId))
 
     const horses: Array<{ horse: HorseImportPreview; generation: number; sireWikidataId: string | null; damWikidataId: string | null; existingId: null }> = []
-    for (let index = 0; index < newCandidates.length; index += 8) {
-      const group = newCandidates.slice(index, index + 8)
+    for (let index = 0; index < newCandidates.length; index += 3) {
+      const group = newCandidates.slice(index, index + 3)
       const previews = await Promise.all(group.map(async (item) => {
         const horse = await fetchHorsePreview(item.wikidataId, 'offspring').catch(() => null)
         return horse ? { horse, generation: item.generation, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
@@ -188,8 +188,8 @@ export async function previewBreedingPartners(
     const existingIds = new Set(existingResult.docs.map((doc) => doc.wikidataId).filter((id): id is string => Boolean(id)))
     const newCandidates = batch.candidates.filter((item) => !existingIds.has(item.wikidataId))
     const horses: Array<{ horse: HorseImportPreview; generation: number; sireWikidataId: string | null; damWikidataId: string | null; existingId: null }> = []
-    for (let index = 0; index < newCandidates.length; index += 8) {
-      const group = newCandidates.slice(index, index + 8)
+    for (let index = 0; index < newCandidates.length; index += 3) {
+      const group = newCandidates.slice(index, index + 3)
       const previews = await Promise.all(group.map(async (item) => {
         const horse = await fetchHorsePreview(item.wikidataId, 'mate').catch(() => null)
         return horse ? { horse, generation: 1, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
