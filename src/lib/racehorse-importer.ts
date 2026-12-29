@@ -125,6 +125,30 @@ async function getWikipediaInfoboxColor(title: string | null): Promise<string | 
     return value && value.length < 80 ? value : null
   } catch { return null }
 }
+async function getWikipediaInfoboxCountry(title: string | null): Promise<string | null> {
+  if (!title) return null
+  try {
+    const url = new URL(WIKIPEDIA_API)
+    url.search = new URLSearchParams({ action: 'parse', page: title, prop: 'wikitext', format: 'json', origin: '*' }).toString()
+    const result = await fetchJson<{ parse?: { wikitext?: { '*'?: string } } }>(url.toString())
+    const wikitext = result.parse?.wikitext?.['*'] ?? ''
+    const match = wikitext.match(/^\\s*\\|\\s*(?:country|country_of_origin|country of origin|nation)\\s*=\\s*(.+)$/im)
+    if (!match) return null
+    const value = match[1]
+      .replace(/<ref[^>]*>[\\s\\S]*?<\\/ref>/gi, '')
+      .replace(/<ref[^>]*\\/>/gi, '')
+      .replace(/\\[\\[([^\\]|]+)\\|([^\\]]+)\\]\\]/g, '$2')
+      .replace(/\\[\\[([^\\]]+)\\]\\]/g, '$1')
+      .replace(/\\{\\{[^{}]*\\}\\}/g, '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/\\s+/g, ' ')
+      .trim()
+    return value && value.length < 100 ? value : null
+  } catch {
+    return null
+  }
+}
+
 async function getCommonsPortrait(fileName: string | null) {
   if (!fileName) return {
     portraitUrl: null, portraitFileName: null, portraitSourceUrl: null, portraitCreator: null,
@@ -174,7 +198,7 @@ export async function fetchHorsePreview(id: string, role: HorseImportPreview['ro
   ).catch(() => null) : null
 
   const colorId = entityId(firstClaim(entity, 'P462'))
-  const countryId = entityId(firstClaim(entity, 'P17')) ?? entityId(firstClaim(entity, 'P495'))
+  const countryId = entityId(firstClaim(entity, 'P17')) ?? entityId(firstClaim(entity, 'P495')) ?? entityId(firstClaim(entity, 'P27'))
   const sexId = entityId(firstClaim(entity, 'P21'))
   const commonsFileName = entityString(firstClaim(entity, 'P18'))
   const awardIds = (entity.claims?.P166 ?? []).map((claim) => entityId(claim.mainsnak?.datavalue?.value)).filter((value): value is string => Boolean(value))
@@ -187,13 +211,14 @@ export async function fetchHorsePreview(id: string, role: HorseImportPreview['ro
   const foaled = yearFromTime(firstClaim(entity, 'P569'))
   const died = yearFromTime(firstClaim(entity, 'P570'))
   const color = (colorId ? labels[colorId] ?? null : null) ?? await getWikipediaInfoboxColor(title)
+  const country = (countryId ? labels[countryId] ?? null : null) ?? await getWikipediaInfoboxCountry(title)
   const portrait = await getCommonsPortrait(commonsFileName)
 
   return {
     wikidataId: id,
     name: entity.labels?.en?.value ?? title ?? id,
     foaled, died, sex, color,
-    country: countryId ? labels[countryId] ?? null : null,
+    country,
     honor: honors.length ? honors.join('; ') : null,
     biography: summary?.extract ?? null,
     wikipediaTitle: title,
