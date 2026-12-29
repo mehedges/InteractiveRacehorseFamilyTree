@@ -3,9 +3,11 @@
 import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
+import type { Horse } from '@/payload-types'
 import { fetchHorsePreview, SECRETARIAT_IMPORT, type HorseImportPreview } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
+type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
 
 async function getAdminContext() {
   const payload = await getPayload({ config: await config })
@@ -44,6 +46,56 @@ export async function previewSecretariat(): Promise<ActionResult<HorseImportPrev
     return { success: true, data: [main, sire, dam] }
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unable to retrieve horse information.' }
+  }
+}
+
+export async function enrichExistingSecretariat(): Promise<ActionResult<{ updated: string[]; unchanged: string[]; notFound: string[] }>> {
+  try {
+    const { payload, user } = await getAdminContext()
+    const previews = await Promise.all([
+      fetchHorsePreview(SECRETARIAT_IMPORT.main.id, 'main', SECRETARIAT_IMPORT.main.sex),
+      fetchHorsePreview(SECRETARIAT_IMPORT.sire.id, 'sire', SECRETARIAT_IMPORT.sire.sex),
+      fetchHorsePreview(SECRETARIAT_IMPORT.dam.id, 'dam', SECRETARIAT_IMPORT.dam.sex),
+    ])
+    const updated: string[] = []
+    const unchanged: string[] = []
+    const notFound: string[] = []
+
+    for (const preview of previews) {
+      const existing = await findExistingHorse(payload, user, preview)
+      if (!existing) {
+        notFound.push(preview.name)
+        continue
+      }
+
+      const patch: HorseEnrichment = {}
+      if (existing.foaled == null && preview.foaled != null) patch.foaled = preview.foaled
+      if (existing.died == null && preview.died != null) patch.died = preview.died
+      if (!existing.sex && preview.sex) patch.sex = preview.sex
+      if (!existing.color?.trim() && preview.color) patch.color = preview.color
+      if (!existing.country?.trim() && preview.country) patch.country = preview.country
+      if (!existing.honor?.trim() && preview.honor) patch.honor = preview.honor
+      if (!existing.biography?.trim() && preview.biography) patch.biography = preview.biography
+      if (!existing.wikipediaTitle?.trim() && preview.wikipediaTitle) patch.wikipediaTitle = preview.wikipediaTitle
+
+      if (Object.keys(patch).length === 0) {
+        unchanged.push(preview.name)
+        continue
+      }
+
+      await payload.update({
+        collection: 'horses',
+        id: existing.id,
+        data: patch,
+        overrideAccess: false,
+        user,
+      })
+      updated.push(preview.name)
+    }
+
+    return { success: true, data: { updated, unchanged, notFound } }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'The horse records could not be enriched.' }
   }
 }
 
@@ -88,7 +140,6 @@ export async function importSecretariat(): Promise<ActionResult<{ created: strin
       return doc
     }
 
-    // Parent records are created first so Secretariat's relationships always point to real CMS documents.
     const sireDoc = await ensureHorse(sire)
     const damDoc = await ensureHorse(dam)
     const existingMain = await findExistingHorse(payload, user, main)
