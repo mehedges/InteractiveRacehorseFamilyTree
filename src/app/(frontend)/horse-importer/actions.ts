@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { fetchHorsePreview, SECRETARIAT_IMPORT, type HorseImportPreview } from '@/lib/racehorse-importer'
+import { discoverHorseFamily, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -96,6 +96,100 @@ export async function enrichExistingSecretariat(): Promise<ActionResult<{ update
     return { success: true, data: { updated, unchanged, notFound } }
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'The horse records could not be enriched.' }
+  }
+}
+
+
+
+export async function searchHorses(query: string) {
+  try {
+    await getAdminContext()
+    return { success: true as const, data: await searchWikidataHorses(query) }
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Horse search failed.' }
+  }
+}
+
+export async function previewHorseFamily(rootId: string, direction: PedigreeDirection, generations: number, maxHorses: number) {
+  try {
+    const { payload, user } = await getAdminContext()
+    const discovered = await discoverHorseFamily(rootId, direction, generations, maxHorses)
+    const data = await Promise.all(discovered.map(async (item) => {
+      const existing = await findExistingHorse(payload, user, item.horse)
+      return { ...item, existingId: existing?.id ?? null }
+    }))
+    return { success: true as const, data }
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Pedigree discovery failed.' }
+  }
+}
+
+export async function importHorseFamily(
+  rootId: string,
+  direction: PedigreeDirection,
+  generations: number,
+  maxHorses: number,
+  selectedIds: string[],
+): Promise<ActionResult<{ created: string[]; reused: string[]; skipped: string[] }>> {
+  try {
+    const { payload, user } = await getAdminContext()
+    if (!Array.isArray(selectedIds) || selectedIds.length > 50 || selectedIds.some((id) => !/^Q\\d+$/.test(id))) {
+      throw new Error('The selected horse list is invalid.')
+    }
+    const selected = new Set(selectedIds)
+    const discovered = await discoverHorseFamily(rootId, direction, generations, maxHorses)
+    const ordered = [...discovered].sort((a, b) => direction === 'ancestors'
+      ? b.generation - a.generation
+      : a.generation - b.generation)
+
+    const docsByWikidataId = new Map<string, { id: string }>()
+    const created: string[] = []
+    const reused: string[] = []
+    const skipped: string[] = []
+
+    for (const item of ordered) {
+      const preview = item.horse
+      const existing = await findExistingHorse(payload, user, preview)
+      if (existing) {
+        docsByWikidataId.set(preview.wikidataId, existing)
+        reused.push(preview.name)
+        if (!selected.has(preview.wikidataId)) skipped.push(preview.name)
+        continue
+      }
+      if (!selected.has(preview.wikidataId)) {
+        skipped.push(preview.name)
+        continue
+      }
+
+      const sire = item.sireWikidataId ? docsByWikidataId.get(item.sireWikidataId) : undefined
+      const dam = item.damWikidataId ? docsByWikidataId.get(item.damWikidataId) : undefined
+      const doc = await payload.create({
+        collection: 'horses',
+        overrideAccess: false,
+        user,
+        data: {
+          name: preview.name,
+          slug: '',
+          ...(preview.foaled != null ? { foaled: preview.foaled } : {}),
+          ...(preview.died != null ? { died: preview.died } : {}),
+          ...(preview.sex != null ? { sex: preview.sex } : {}),
+          ...(preview.color != null ? { color: preview.color } : {}),
+          ...(preview.country != null ? { country: preview.country } : {}),
+          ...(preview.honor != null ? { honor: preview.honor } : {}),
+          ...(preview.biography != null ? { biography: preview.biography } : {}),
+          ...(preview.wikipediaTitle != null ? { wikipediaTitle: preview.wikipediaTitle } : {}),
+          wikidataId: preview.wikidataId,
+          ...(sire ? { sire: sire.id } : {}),
+          ...(dam ? { dam: dam.id } : {}),
+        },
+      })
+      docsByWikidataId.set(preview.wikidataId, doc)
+      created.push(preview.name)
+    }
+
+    return { success: true, data: { created, reused, skipped } }
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'The pedigree import could not be completed.' }
   }
 }
 
