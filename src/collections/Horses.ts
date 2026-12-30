@@ -10,8 +10,7 @@ export const Horses: CollectionConfig = {
     read: () => true,
     create: staffOnly,
     update: staffOnly,
-    // Horse records are permanent archive entries. Remove pedigree links instead of deleting records.
-    delete: () => false,
+    delete: staffOnly,
   },
   hooks: { afterChange: [invalidatePedigree], afterDelete: [invalidatePedigree] },
   fields: [
