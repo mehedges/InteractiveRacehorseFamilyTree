@@ -343,6 +343,12 @@ export interface Horse {
   sex?: ('Stallion' | 'Mare' | 'Gelding') | null;
   color?: string | null;
   country?: string | null;
+  racingCountries?:
+    | {
+        country: string;
+        id?: string | null;
+      }[]
+    | null;
   honor?: string | null;
   biography?: string | null;
   /**
@@ -622,6 +628,12 @@ export interface HorsesSelect<T extends boolean = true> {
   sex?: T;
   color?: T;
   country?: T;
+  racingCountries?:
+    | T
+    | {
+        country?: T;
+        id?: T;
+      };
   honor?: T;
   biography?: T;
   wikipediaTitle?: T;
