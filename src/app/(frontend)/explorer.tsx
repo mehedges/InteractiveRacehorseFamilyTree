@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent
 export type HorseCard = {
   id: string; name: string; slug: string; foaled?: number | null; died?: number | null
   sex?: string | null; color?: string | null; country?: string | null; honor?: string | null
+  racingCountries?: string[]
   biography?: string | null; source?: string | null; sire?: string; dam?: string
   photo?: string | null; alt?: string | null
 }
@@ -19,6 +20,7 @@ const icons = {
   chevron: 'm6 9 6 6 6-6', book: 'M3 4h6a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H3zM21 4h-6a3 3 0 0 0-3 3v14a3 3 0 0 1 3-3h6z',
   hand: 'M7 12V7a1.5 1.5 0 0 1 3 0v4-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6c0 4-2 6-6 6h-1c-3 0-4-1-6-4l-3-4a1.5 1.5 0 0 1 2-2l2 2',
   feather: 'M20 4c-4-1-8 1-10 5l-4 9 9-4c4-2 6-6 5-10ZM3 21l10-10',
+  shuffle: 'M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c5 0 7-12 12-12h3m-4-4 4 4-4 4',
 } as const
 
 function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) {
@@ -54,33 +56,51 @@ const column = (i: number) => 94 + i * 233
 const baseHeight = 624
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
-function buildTree(root: HorseCard, horses: Map<string, HorseCard>, generations: number, descendants: boolean) {
-  const levels: { key: string; horse: HorseCard; parent?: string; maternal: boolean; branch: number; visited: string[] }[][] = [
-    [{ key: 'root', horse: root, maternal: false, branch: 0, visited: [root.id] }],
-  ]
-  for (let i = 1; i <= generations; i++) {
-    levels.push(levels[i - 1].flatMap((item) => {
-      const links = descendants
-        ? [...horses.values()].filter((h) => h.sire === item.horse.id || h.dam === item.horse.id).map((h) => ({ horse: h, maternal: h.dam === item.horse.id }))
-        : [{ horse: horses.get(item.horse.sire ?? ''), maternal: false }, { horse: horses.get(item.horse.dam ?? ''), maternal: true }]
-      return links.flatMap(({ horse, maternal }, index) => horse && !item.visited.includes(horse.id) ? [{
-        horse, maternal, key: `${item.key}-${index}`, parent: item.key, branch: 2 * item.branch + index, visited: [...item.visited, horse.id],
-      }] : [])
-    }))
+function indexFoals(horses: HorseCard[]) {
+  const foals = new Map<string, HorseCard[]>()
+  for (const horse of horses) {
+    for (const id of new Set([horse.sire, horse.dam])) {
+      if (!id || id === horse.id) continue
+      const family = foals.get(id)
+      if (family) family.push(horse)
+      else foals.set(id, [horse])
+    }
   }
-  const height = descendants ? Math.max(baseHeight, 84 + 68 * Math.max(...levels.map((l) => l.length))) : baseHeight
+  return foals
+}
+
+function buildTree(root: HorseCard, horses: Map<string, HorseCard>, foals: Map<string, HorseCard[]>, generations: number, descendants: boolean) {
+  const levels = [[root]]
+  const depths = new Map([[root.id, 0]])
+  const relationships: { from: string; to: string; maternal: boolean }[] = []
+  for (let depth = 0; depth < generations && levels[depth]?.length; depth++) {
+    const next: HorseCard[] = []
+    for (const horse of levels[depth]) {
+      const links = descendants
+        ? (foals.get(horse.id) ?? []).map((foal) => ({ relative: foal, maternal: foal.dam === horse.id }))
+        : [{ relative: horses.get(horse.sire ?? ''), maternal: false }, { relative: horses.get(horse.dam ?? ''), maternal: true }]
+      for (const { relative, maternal } of links) {
+        if (!relative || relative.id === root.id) continue
+        if (!depths.has(relative.id)) {
+          depths.set(relative.id, depth + 1)
+          next.push(relative)
+        }
+        relationships.push({ from: horse.id, to: relative.id, maternal })
+      }
+    }
+    if (next.length) levels.push(next)
+  }
+  const height = Math.max(baseHeight, 84 + 70 * Math.max(...levels.map((level) => level.length)))
   const nodes: Node[] = []
-  const edges: Edge[] = []
   levels.forEach((level, i) => level.forEach((item, index) => {
-    const n = descendants ? level.length : 2 ** i
-    const x = column(i)
-    const y = 48 + (height - 64) * ((descendants ? index : item.branch) + .5) / n
-    const node = { key: item.key, horse: item.horse, x, y }
-    const parent = nodes.find((candidate) => candidate.key === item.parent)
-    if (parent) edges.push({ from: parent, to: node, maternal: item.maternal })
-    nodes.push(node)
+    nodes.push({ key: item.id, horse: item, x: column(i), y: 48 + (height - 64) * (index + .5) / level.length })
   }))
-  return { nodes, edges, height }
+  const byKey = new Map(nodes.map((node) => [node.key, node]))
+  const edges: Edge[] = relationships.flatMap(({ from, to, maternal }) => {
+    const start = byKey.get(from), end = byKey.get(to)
+    return start && end && start !== end ? [{ from: start, to: end, maternal }] : []
+  })
+  return { nodes, edges, height, columns: levels.length }
 }
 
 const field = 'min-h-11 w-full rounded-md border border-rule bg-[#fffcf5] px-3 py-2 text-ink'
@@ -122,8 +142,17 @@ function Contribution({ dialog, horse }: { dialog: React.RefObject<HTMLDialogEle
   </dialog>
 }
 
-function Profile({ horse, parents, onClose, onFocus }: { horse: HorseCard; parents: (HorseCard | undefined)[]; onClose: () => void; onFocus: () => void }) {
-  const facts = [['Foaled', horse.foaled], ['Died', horse.died], ['Sire', parents[0]?.name], ['Dam', parents[1]?.name]]
+function RelativeList({ label, horses, empty, onSelect }: { label: string; horses: HorseCard[]; empty: string; onSelect: (horse: HorseCard) => void }) {
+  return <section className="border-b border-rule py-3">
+    <h3 className="text-sm font-semibold">{label}</h3>
+    {horses.length ? <ul className="mt-1 flex flex-wrap gap-1.5">{horses.map((horse) => <li key={horse.id}>
+      <button type="button" aria-label={`Center tree on ${horse.name}`} onClick={() => onSelect(horse)} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-rule px-2.5 text-left text-sm font-semibold text-brass hover:bg-[#eee6d6]">{horse.name}<Icon name="arrow" size={14} /></button>
+    </li>)}</ul> : <p className="mt-1 text-sm text-muted">{empty}</p>}
+  </section>
+}
+
+function Profile({ horse, parents, foals, partners, onClose, onSelect }: { horse: HorseCard; parents: [HorseCard | undefined, HorseCard | undefined]; foals: HorseCard[]; partners: HorseCard[]; onClose: () => void; onSelect: (horse: HorseCard) => void }) {
+  const facts = [['Foaled', horse.foaled], ['Died', horse.died], ['Country of origin', horse.country], ['Countries raced in', [...new Set(horse.racingCountries)].join(', ')]]
   return <aside aria-label="Horse profile" className="min-w-0 overflow-hidden rounded-xl border border-rule bg-[#fdf9ef] text-ink shadow-[0_3px_14px_#3f2e1210]">
     <div className="relative">
       <Portrait horse={horse} key={horse.id} large />
@@ -140,9 +169,14 @@ function Profile({ horse, parents, onClose, onFocus }: { horse: HorseCard; paren
       {horse.biography && <p className="text-sm leading-relaxed text-muted">{horse.biography}</p>}
       <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 border-y border-rule py-4">
         {facts.map(([label, value]) => <div key={label}><dt className="text-xs font-bold tracking-[.11em] text-brass uppercase">{label}</dt><dd className="mt-1 font-display text-[17px] leading-tight">{value || 'Not recorded'}</dd></div>)}
+        {parents.map((parent, index) => <div key={index}><dt className="text-xs font-bold tracking-[.11em] text-brass uppercase">{index === 0 ? 'Sire' : 'Dam'}</dt><dd>
+          {parent ? <button type="button" aria-label={`Center tree on ${parent.name}`} onClick={() => onSelect(parent)} className="inline-flex min-h-11 items-center gap-1 text-left font-display text-[17px] leading-tight text-brass hover:underline">{parent.name}<Icon name="arrow" size={14} /></button> : <span className="mt-1 block font-display text-[17px] leading-tight">Not recorded</span>}
+        </dd></div>)}
       </dl>
+      <RelativeList label="Foals" horses={foals} empty="No foals recorded." onSelect={onSelect} />
+      <RelativeList label="Breeding partners" horses={partners} empty="No breeding partners are documented in the foal records." onSelect={onSelect} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2">
-        <button onClick={onFocus} className={`${quietButton} -ml-2 text-sm`}><Icon name="tree" size={16} /> Center tree</button>
+        <button onClick={() => onSelect(horse)} className={`${quietButton} -ml-2 text-sm`}><Icon name="tree" size={16} /> Center tree</button>
         {horse.source && <a className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brass hover:underline" href={`https://en.wikipedia.org/wiki/${encodeURIComponent(horse.source.replaceAll(' ', '_'))}`} target="_blank" rel="noreferrer">Wikipedia <Icon name="external" size={15} /></a>}
       </div>
     </div>
@@ -154,10 +188,15 @@ function Control({ label, icon, children, onClick }: { label: string; icon?: key
 }
 
 export default function Explorer({ horses }: { horses: HorseCard[] }) {
-  const first = horses.find((horse) => horse.slug === 'secretariat') ?? horses[0]
   const byId = useMemo(() => new Map(horses.map((h) => [h.id, h])), [horses])
-  const [root, setRoot] = useState(first)
-  const [selected, setSelected] = useState<HorseCard | undefined>(first)
+  const foalsByParent = useMemo(() => indexFoals(horses), [horses])
+  const launchHorses = useMemo(() => {
+    const connected = horses.filter((horse) => byId.has(horse.sire ?? '') || byId.has(horse.dam ?? ''))
+    const withPortraits = connected.filter((horse) => horse.photo && byId.has(horse.sire ?? '') && byId.has(horse.dam ?? ''))
+    return withPortraits.length > 1 ? withPortraits : connected.length > 1 ? connected : horses
+  }, [horses, byId])
+  const [root, setRoot] = useState<HorseCard>()
+  const [selected, setSelected] = useState<HorseCard>()
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [generations, setGenerations] = useState(3)
@@ -169,15 +208,30 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
   const about = useRef<HTMLDialogElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; id: number; originX: number; originY: number } | null>(null)
-  const graph = useMemo(() => root ? buildTree(root, byId, generations, descendants) : null, [root, byId, generations, descendants])
+  const graph = useMemo(() => root ? buildTree(root, byId, foalsByParent, generations, descendants) : null, [root, byId, foalsByParent, generations, descendants])
+  const foals = selected ? foalsByParent.get(selected.id) ?? [] : []
+  const partners = selected ? [...new Set(foals.flatMap((foal) => {
+    const other = foal.sire === selected.id ? foal.dam : foal.sire
+    return other && other !== selected.id ? [other] : []
+  }))].flatMap((id) => {
+    const horse = byId.get(id)
+    return horse ? [horse] : []
+  }).sort((a, b) => a.name.localeCompare(b.name)) : []
   const results = horses.filter((horse) => horse.name.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8)
-  const extent = column(generations) + 100
+  const extent = column((graph?.columns ?? 1) - 1) + 100
   const fitWidth = Math.min(1, size.width / extent)
   const fitHeight = Math.min(1, size.height / (graph?.height ?? baseHeight))
   const base = Math.max(.56, Math.min(fitWidth, fitHeight))
   const scale = base * transform.zoom
   const offsetX = Math.max(0, (size.width - extent * scale) / 2)
   const offsetY = (size.height - (graph?.height ?? baseHeight) * scale) / 2
+
+  useEffect(() => {
+    if (!launchHorses.length) return
+    const initial = launchHorses[Math.floor(Math.random() * launchHorses.length)]
+    setRoot((current) => current ?? initial)
+    setSelected((current) => current ?? initial)
+  }, [launchHorses])
 
   useEffect(() => {
     const element = viewport.current
@@ -198,6 +252,15 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
   const zoom = (factor: number) => setTransform((old) => ({ ...old, zoom: clamp(old.zoom * factor, .35, 2.4) }))
   function focusHorse(horse: HorseCard) {
     setRoot(horse); setSelected(horse); setQuery(''); setSearchOpen(false); reset()
+    viewport.current?.focus({ preventScroll: true })
+  }
+  function surpriseHorse() {
+    const choices = launchHorses.filter((horse) => horse.id !== root?.id)
+    const next = choices[Math.floor(Math.random() * choices.length)] ?? horses.find((horse) => horse.id !== root?.id)
+    if (next) {
+      setDescendants(false)
+      focusHorse(next)
+    }
   }
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as Element).closest('button')) return
@@ -249,12 +312,13 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
           </ul>}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
+          <button type="button" disabled={horses.length < 2} onClick={surpriseHorse} className={`${quietButton} border border-rule bg-[#fcf8ee] disabled:opacity-60`}><Icon name="shuffle" size={16} /> Surprise me</button>
           <div aria-label="Pedigree direction" className="flex rounded-md border border-rule bg-[#faf5e9] p-0.5">
             {[['Ancestors', false], ['Offspring', true]].map(([label, value]) => <button key={String(label)} aria-pressed={descendants === value} onClick={() => { setDescendants(Boolean(value)); reset() }} className={`min-h-11 rounded px-3 font-semibold ${descendants === value ? 'bg-stud text-[#fff7e7]' : 'hover:bg-[#eee6d6]'}`}>{label}</button>)}
           </div>
           <label className="flex min-h-11 items-center gap-2 rounded-md border border-rule bg-[#fcf8ee] px-3">
             <span className="sr-only">Generation depth</span><Icon name="tree" size={16} /><select className="min-h-11 bg-transparent font-semibold" value={generations} onChange={(e) => { setGenerations(Number(e.target.value)); reset() }}>
-              {[1, 2, 3].map((n) => <option value={n} key={n}>{n} {n === 1 ? 'generation' : 'generations'}</option>)}
+              {[1, 2, 3, 4, 5, 6].map((n) => <option value={n} key={n}>{n} {n === 1 ? 'generation' : 'generations'}</option>)}
             </select>
           </label>
         </div>
@@ -274,13 +338,16 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
             if (delta[event.key]) { event.preventDefault(); const [x, y] = delta[event.key]; setTransform((old) => ({ ...old, x: old.x + x, y: old.y + y })) }
           }} className={`relative h-[530px] touch-none overflow-hidden bg-[#f9f5e9] bg-[radial-gradient(#aa957659_0.8px,transparent_0.8px)] bg-[size:15px_15px] sm:h-[594px] ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}>
             {graph && <div className="pointer-events-none absolute top-0 left-0 origin-top-left select-none" style={{ width: extent, height: graph.height, transform: `translate(${offsetX + transform.x}px,${offsetY + transform.y}px) scale(${scale})` }}>
-              {Array.from({ length: generations + 1 }, (_, i) => <div key={i} className="absolute top-3 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#e1d5bc] bg-[#f3ead7] px-2.5 py-1.5 text-xs font-bold tracking-[.14em] text-[#6d542e] uppercase" style={{ left: column(i) }}>
-                {(descendants ? ['Subject', 'Offspring', 'Grand-offspring', 'Third generation'] : ['Subject', 'Parents', 'Grandparents', 'Great-grandparents'])[i]}
+              {Array.from({ length: graph.columns }, (_, i) => <div key={i} className="absolute top-3 -translate-x-1/2 whitespace-nowrap rounded-sm border border-[#e1d5bc] bg-[#f3ead7] px-2.5 py-1.5 text-xs font-bold tracking-[.14em] text-[#6d542e] uppercase" style={{ left: column(i) }}>
+                {(descendants ? ['Subject', 'Offspring', 'Grand-offspring'] : ['Subject', 'Parents', 'Grandparents', 'Great-grandparents'])[i] ?? `Generation ${i}`}
               </div>)}
               <svg aria-hidden="true" className="absolute inset-0 overflow-visible" width={extent} height={graph.height}>
                 {graph.edges.map(({ from, to, maternal }) => {
-                  const a = from.x + nodeWidth / 2, b = to.x - nodeWidth / 2, m = (a + b) / 2
-                  return <path key={to.key} d={`M${a} ${from.y} H${m} V${to.y} H${b}`} fill="none" stroke={maternal ? '#aa783f' : '#687e67'} strokeWidth="1.55" strokeDasharray={maternal ? '5 4' : undefined} />
+                  const side = to.x < from.x ? -1 : 1
+                  const a = from.x + side * nodeWidth / 2
+                  const b = from.x === to.x ? a : to.x - side * nodeWidth / 2
+                  const m = from.x === to.x ? a + 16 : a + side * 28
+                  return <path key={`${from.key}-${to.key}-${maternal}`} d={`M${a} ${from.y} H${m} V${to.y} H${b}`} fill="none" stroke={maternal ? '#aa783f' : '#687e67'} strokeWidth="1.55" strokeDasharray={maternal ? '5 4' : undefined} />
                 })}
               </svg>
               {graph.nodes.map(({ key, horse, x, y }) => <button key={key} title={[horse.name, dates(horse), horse.honor || horse.biography].filter(Boolean).join(' · ')} aria-pressed={selected?.id === horse.id} onFocus={(event) => {
@@ -294,7 +361,7 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
                 <span className="min-w-0 px-2"><span className="block font-display text-[15px] leading-tight font-semibold [overflow-wrap:anywhere]">{horse.name}</span><span className={`mt-1 block text-xs ${selected?.id === horse.id ? 'text-[#ecd5a5]' : 'text-muted'}`}>{dates(horse)}</span></span>
               </button>)}
             </div>}
-            {(!graph || (descendants && graph.nodes.length === 1)) && <div className="pointer-events-none absolute inset-x-5 top-20 mx-auto max-w-sm rounded-lg border border-rule bg-paper p-5 text-center text-sm text-muted">{graph ? 'No offspring are currently recorded for this horse.' : 'No horse records are available yet. You can help build the archive by contributing a source.'}</div>}
+            {(!graph || graph.nodes.length === 1) && <div className="pointer-events-none absolute inset-x-5 top-20 mx-auto max-w-sm rounded-lg border border-rule bg-paper p-5 text-center text-sm text-muted">{graph ? `No ${descendants ? 'offspring' : 'ancestors'} are currently recorded for this horse.` : horses.length ? 'Search the register to explore a pedigree.' : 'No horse records are available yet. You can help build the archive by contributing a source.'}</div>}
             <div className="absolute bottom-3 left-3 flex divide-x divide-rule overflow-hidden rounded-md border border-rule bg-[#fffaf0] shadow-sm">
               <Control label="Zoom out" icon="minus" onClick={() => zoom(1 / 1.2)} /><Control label="Reset zoom" onClick={reset}>{Math.round(transform.zoom * 100)}%</Control><Control label="Zoom in" icon="plus" onClick={() => zoom(1.2)} /><Control label="Fit tree to view" icon="fit" onClick={fit} />
             </div>
@@ -307,7 +374,7 @@ export default function Explorer({ horses }: { horses: HorseCard[] }) {
           </div>
         </div>
         {selected && <div className="grid gap-4">
-          <Profile horse={selected} parents={[byId.get(selected.sire ?? ''), byId.get(selected.dam ?? '')]} onClose={() => setSelected(undefined)} onFocus={() => focusHorse(selected)} />
+          <Profile horse={selected} parents={[byId.get(selected.sire ?? ''), byId.get(selected.dam ?? '')]} foals={foals} partners={partners} onClose={() => { setSelected(undefined); viewport.current?.focus({ preventScroll: true }) }} onSelect={focusHorse} />
           <button onClick={() => dialog.current?.showModal()} className="flex min-h-[82px] items-center justify-between gap-3 rounded-xl border border-rule bg-[#eee5d1] p-4 text-left hover:bg-[#e8dcc2]">
             <span className="grid size-10 shrink-0 place-items-center rounded-full border border-[#cdb98d] text-brass"><Icon name="feather" size={19} /></span>
             <span className="grow"><span className="block font-display text-base font-semibold">Help enrich the archive</span><span className="text-sm text-muted">Share a photo or historical record.</span></span><Icon name="arrow" size={17} />

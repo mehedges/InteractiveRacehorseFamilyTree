@@ -343,12 +343,22 @@ export interface Horse {
   sex?: ('Stallion' | 'Mare' | 'Gelding') | null;
   color?: string | null;
   country?: string | null;
+  racingCountries?:
+    | {
+        country: string;
+        id?: string | null;
+      }[]
+    | null;
   honor?: string | null;
   biography?: string | null;
   /**
    * Wikipedia article title, without the URL.
    */
   wikipediaTitle?: string | null;
+  /**
+   * Wikidata entity ID used to identify imported records and prevent duplicates.
+   */
+  wikidataId?: string | null;
   sire?: (string | null) | Horse;
   dam?: (string | null) | Horse;
   createdBy?: {
@@ -618,9 +628,16 @@ export interface HorsesSelect<T extends boolean = true> {
   sex?: T;
   color?: T;
   country?: T;
+  racingCountries?:
+    | T
+    | {
+        country?: T;
+        id?: T;
+      };
   honor?: T;
   biography?: T;
   wikipediaTitle?: T;
+  wikidataId?: T;
   sire?: T;
   dam?: T;
   createdBy?: T;

@@ -16,12 +16,13 @@ const getHorses = unstable_cache(async (): Promise<HorseCard[]> => {
     id: String(horse.id), name: horse.name, slug: horse.slug,
     foaled: horse.foaled, died: horse.died, sex: horse.sex, color: horse.color,
     country: horse.country, honor: horse.honor, biography: horse.biography, source: horse.wikipediaTitle,
+    racingCountries: horse.racingCountries?.map(({ country }) => country.trim()).filter(Boolean),
     sire: horse.sire ? String(typeof horse.sire === 'object' ? horse.sire.id : horse.sire) : undefined,
     dam: horse.dam ? String(typeof horse.dam === 'object' ? horse.dam.id : horse.dam) : undefined,
     photo: typeof horse.portrait === 'object' ? horse.portrait?.url : undefined,
     alt: typeof horse.portrait === 'object' ? horse.portrait?.alt : undefined,
   }))
-}, ['register-pedigree-v1'], { tags: ['register-pedigree'] })
+}, ['register-pedigree-v2'], { tags: ['register-pedigree'] })
 
 export default async function HomePage() {
   return <Explorer horses={await getHorses()} />
