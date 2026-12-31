@@ -17,6 +17,9 @@ export default buildFigmaConfig({
   admin: {
     user: Admins.slug,
     constrainWidth: true,
+    components: {
+      beforeDashboard: ['./components/admin/HorseImporterButton#HorseImporterButton'],
+    },
     dashboard: {
       widgets: [],
       defaultLayout: [

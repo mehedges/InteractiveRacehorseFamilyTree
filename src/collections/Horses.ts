@@ -10,8 +10,7 @@ export const Horses: CollectionConfig = {
     read: () => true,
     create: staffOnly,
     update: staffOnly,
-    // Horse records are permanent archive entries. Remove pedigree links instead of deleting records.
-    delete: () => false,
+    delete: staffOnly,
   },
   hooks: { afterChange: [invalidatePedigree], afterDelete: [invalidatePedigree] },
   fields: [
@@ -22,7 +21,13 @@ export const Horses: CollectionConfig = {
     { name: 'died', type: 'number', min: 1600, max: 2200 },
     { name: 'sex', type: 'select', options: ['Stallion', 'Mare', 'Gelding'] },
     { name: 'color', type: 'text' },
-    { name: 'country', type: 'text' },
+    { name: 'country', type: 'text', label: 'Country of origin' },
+    {
+      name: 'racingCountries',
+      type: 'array',
+      label: 'Countries raced in',
+      fields: [{ name: 'country', type: 'text', required: true }],
+    },
     { name: 'honor', type: 'text' },
     { name: 'biography', type: 'textarea' },
     { name: 'wikipediaTitle', type: 'text', admin: { description: 'Wikipedia article title, without the URL.' } },
