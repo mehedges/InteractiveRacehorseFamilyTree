@@ -78,7 +78,11 @@ export default function HorseImporterClient() {
         if (result.success) {
           setDiscovery(result.data)
           setAncestorHasMore(true)
+          setSkippedExistingCount(result.skippedExistingCount)
           setSelectedIds(result.data.map((item) => item.horse.wikidataId))
+          setDiscoveryMessage(result.data.length === 0
+            ? 'No new ancestors found. Skipped ' + result.skippedExistingCount + ' horses already in the CMS.'
+            : 'Found ' + result.data.length + ' new ancestors. Skipped ' + result.skippedExistingCount + ' already in the CMS.')
         } else setDiscoveryMessage(result.error)
       }
     })
@@ -233,7 +237,7 @@ export default function HorseImporterClient() {
               <h3 className="font-semibold text-zinc-900">{direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? discovery.length + ' new horses found' : discovery.length + ' horses discovered'}</h3>
               <button type="button" onClick={() => setSelectedIds(discovery.map((item) => item.horse.wikidataId))} className="text-sm text-amber-800 underline">Select all</button>
             </div>
-            <p className="text-xs leading-5 text-zinc-500">Check the records you want to import. {direction === 'offspring' || direction === 'mares' || direction === 'stallions' ? 'Horses already in your CMS are skipped before detailed previews are retrieved.' : 'Existing CMS records will be reused and their populated fields and relationships will not be overwritten.'}</p>
+            <p className="text-xs leading-5 text-zinc-500">Check the records you want to import. {direction === 'offspring' || direction === 'mares' || direction === 'stallions' || direction === 'ancestors' ? 'Horses already in your CMS are skipped before detailed previews are retrieved.' : 'Existing CMS records will be reused and their populated fields and relationships will not be overwritten.'}</p>
             {discovery.map((item) => (
               <label key={item.horse.wikidataId} className="flex cursor-pointer gap-3 rounded-lg border border-zinc-200 p-3">
                 <input type="checkbox" checked={selectedIds.includes(item.horse.wikidataId)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, item.horse.wikidataId] : current.filter((id) => id !== item.horse.wikidataId))} className="mt-1"/>
@@ -253,7 +257,7 @@ export default function HorseImporterClient() {
             ))}
             <div className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-950">Images remain preview-only. Import creates horse records and known parent relationships, but does not download images or create Media records. Offspring and breeding-partner discovery depend on documented Wikidata parentage; breeding partners are inferred from known offspring and do not represent every recorded mating.</div>
             {((direction === 'offspring' && offspringCursor) || ((direction === 'mares' || direction === 'stallions') && partnerOffset > 0) || (direction === 'ancestors' && ancestorHasMore && maxHorses < 200)) && <button type="button" onClick={handleLoadMore} disabled={isPending} className="w-full rounded-lg border border-zinc-300 px-4 py-3 text-sm font-medium text-zinc-900 disabled:opacity-50">{isPending ? 'Loading…' : direction === 'ancestors' ? 'Load next batch of up to 50 ancestors' : direction === 'mares' ? 'Load next batch of up to 50 mares' : direction === 'stallions' ? 'Load next batch of up to 50 stallions' : 'Load next batch of up to 50 offspring'}</button>}
-            {(direction === 'offspring' || direction === 'mares' || direction === 'stallions') && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
+            {(direction === 'offspring' || direction === 'mares' || direction === 'stallions' || direction === 'ancestors') && <p className="text-xs text-zinc-500">Skipped {skippedExistingCount} horses already in the CMS so far.</p>}
             <button type="button" onClick={handleFamilyImport} disabled={isPending || selectedIds.length === 0} className="w-full rounded-lg bg-amber-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{isPending ? 'Importing…' : 'Import selected horses into CMS (' + selectedIds.length + ')'}</button>
           </div>
         )}
