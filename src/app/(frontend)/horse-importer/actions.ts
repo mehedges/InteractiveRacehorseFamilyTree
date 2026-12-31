@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { discoverHorseFamily, discoverOffspringBatch, discoverBreedingPartners, fetchHorseCountry, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
+import { discoverHorseFamily, discoverHorseFamilyCandidates, discoverOffspringBatch, discoverBreedingPartners, fetchHorseCountry, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -146,12 +146,31 @@ export async function searchHorses(query: string) {
 export async function previewHorseFamily(rootId: string, direction: PedigreeDirection, generations: number, maxHorses: number) {
   try {
     const { payload, user } = await getAdminContext()
-    const discovered = await discoverHorseFamily(rootId, direction, generations, maxHorses)
-    const data = await Promise.all(discovered.map(async (item) => {
-      const existing = await findExistingHorse(payload, user, item.horse)
-      return { ...item, existingId: existing?.id ?? null }
-    }))
-    return { success: true as const, data }
+    const candidates = await discoverHorseFamilyCandidates(rootId, direction, generations, maxHorses)
+    const ids = candidates.map((item) => item.wikidataId)
+    const existingResult = ids.length ? await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { in: ids } },
+      limit: 200,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    }) : { docs: [] as Horse[] }
+    const existingIds = new Set(existingResult.docs.map((doc) => doc.wikidataId).filter((id): id is string => Boolean(id)))
+    const newCandidates = candidates.filter((item) => !existingIds.has(item.wikidataId))
+    const data: Array<DiscoveredHorse & { existingId: null }> = []
+    for (let index = 0; index < newCandidates.length; index += 3) {
+      const group = newCandidates.slice(index, index + 3)
+      const previews = await Promise.all(group.map(async (item) => {
+        const role: HorseImportPreview['role'] = item.wikidataId === rootId ? 'main' :
+          direction === 'ancestors' ? (item.generation === 1 ? 'sire' : 'ancestor') :
+          direction === 'siblings' ? 'sibling' : 'offspring'
+        const horse = await fetchHorsePreview(item.wikidataId, role).catch(() => null)
+        return horse ? { horse, generation: item.generation, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId, existingId: null as null } : null
+      }))
+      data.push(...previews.filter((item): item is NonNullable<typeof item> => item !== null))
+    }
+    return { success: true as const, data, skippedExistingCount: existingIds.size }
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Pedigree discovery failed.' }
   }
@@ -336,34 +355,50 @@ export async function importHorseFamily(
 ): Promise<ActionResult<{ created: string[]; reused: string[]; skipped: string[] }>> {
   try {
     const { payload, user } = await getAdminContext()
-    if (!Array.isArray(selectedIds) || selectedIds.length > 200 || selectedIds.some((id) => !/^Q\d+$/.test(id))) {
+    if (!Array.isArray(selectedIds) || selectedIds.length > 200 || selectedIds.some((id) => !/^Q\\d+$/.test(id))) {
       throw new Error('The selected horse list is invalid.')
     }
     const selected = new Set(selectedIds)
-    const discovered = await discoverHorseFamily(rootId, direction, generations, maxHorses)
-    const ordered = [...discovered].sort((a, b) => direction === 'ancestors'
+    const candidates = await discoverHorseFamilyCandidates(rootId, direction, generations, maxHorses)
+    const ordered = [...candidates].sort((a, b) => direction === 'ancestors'
       ? b.generation - a.generation
       : a.generation - b.generation)
+    const ids = ordered.map((item) => item.wikidataId)
+    const existingResult = ids.length ? await payload.find({
+      collection: 'horses',
+      where: { wikidataId: { in: ids } },
+      limit: 200,
+      depth: 0,
+      overrideAccess: false,
+      user: user as never,
+    }) : { docs: [] as Horse[] }
 
     const docsByWikidataId = new Map<string, { id: string }>()
+    const existingNames = new Map<string, string>()
+    for (const doc of existingResult.docs) {
+      if (doc.wikidataId) {
+        docsByWikidataId.set(doc.wikidataId, doc)
+        existingNames.set(doc.wikidataId, doc.name)
+      }
+    }
     const created: string[] = []
-    const reused: string[] = []
+    const reused = existingResult.docs.filter((doc) => selected.has(doc.wikidataId ?? '')).map((doc) => doc.name)
     const skipped: string[] = []
+    const newSelected = ordered.filter((item) => selected.has(item.wikidataId) && !docsByWikidataId.has(item.wikidataId))
 
     for (const item of ordered) {
-      const preview = item.horse
-      const existing = await findExistingHorse(payload, user, preview)
-      if (existing) {
-        docsByWikidataId.set(preview.wikidataId, existing)
-        reused.push(preview.name)
-        if (!selected.has(preview.wikidataId)) skipped.push(preview.name)
+      if (docsByWikidataId.has(item.wikidataId)) {
+        if (!selected.has(item.wikidataId)) skipped.push(existingNames.get(item.wikidataId) ?? item.wikidataId)
         continue
       }
-      if (!selected.has(preview.wikidataId)) {
-        skipped.push(preview.name)
+      if (!selected.has(item.wikidataId)) {
+        skipped.push(item.wikidataId)
         continue
       }
-
+      const role: HorseImportPreview['role'] = item.wikidataId === rootId ? 'main' :
+        direction === 'ancestors' ? (item.generation === 1 ? 'sire' : 'ancestor') :
+        direction === 'siblings' ? 'sibling' : 'offspring'
+      const preview = await fetchHorsePreview(item.wikidataId, role)
       const sire = item.sireWikidataId ? docsByWikidataId.get(item.sireWikidataId) : undefined
       const dam = item.damWikidataId ? docsByWikidataId.get(item.damWikidataId) : undefined
       const doc = await payload.create({
@@ -395,7 +430,6 @@ export async function importHorseFamily(
     return { success: false, error: error instanceof Error ? error.message : 'The pedigree import could not be completed.' }
   }
 }
-
 export async function importSecretariat(): Promise<ActionResult<{ created: string[]; skipped: string[] }>> {
   try {
     const { payload, user } = await getAdminContext()
