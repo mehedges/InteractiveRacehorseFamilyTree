@@ -355,7 +355,7 @@ export async function importHorseFamily(
 ): Promise<ActionResult<{ created: string[]; reused: string[]; skipped: string[] }>> {
   try {
     const { payload, user } = await getAdminContext()
-    if (!Array.isArray(selectedIds) || selectedIds.length > 200 || selectedIds.some((id) => !/^Q\\d+$/.test(id))) {
+    if (!Array.isArray(selectedIds) || selectedIds.length > 200 || selectedIds.some((id) => !/^Q\d+$/.test(id))) {
       throw new Error('The selected horse list is invalid.')
     }
     const selected = new Set(selectedIds)
