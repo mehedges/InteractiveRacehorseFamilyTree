@@ -463,13 +463,24 @@ async function findOffspring(parentIds: string[]): Promise<Array<{ childId: stri
   })
 }
 
-export async function discoverHorseFamily(
+export type DiscoveredHorseCandidate = {
+  wikidataId: string
+  generation: number
+  sireWikidataId: string | null
+  damWikidataId: string | null
+}
+
+/**
+ * Discover family relationships using lightweight Wikidata claims only.
+ * Callers can check CMS Wikidata IDs before requesting expensive previews.
+ */
+export async function discoverHorseFamilyCandidates(
   rootId: string,
   direction: PedigreeDirection,
   generations: number,
   maxHorses: number,
-): Promise<DiscoveredHorse[]> {
-  if (!/^Q\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
+): Promise<DiscoveredHorseCandidate[]> {
+  if (!/^Q\\d+$/.test(rootId)) throw new Error('The selected Wikidata ID is invalid.')
   if (!Number.isInteger(generations) || generations < 1 || generations > 6) throw new Error('Choose between 1 and 6 generations.')
   if (!Number.isInteger(maxHorses) || maxHorses < 2 || maxHorses > 200) throw new Error('The maximum horse count must be between 2 and 200.')
 
@@ -520,21 +531,36 @@ export async function discoverHorseFamily(
     }
   }
 
-  const ids = [...records.keys()]
+  return [...records.entries()].map(([wikidataId, record]) => ({
+    wikidataId,
+    generation: record.generation,
+    sireWikidataId: record.sireId,
+    damWikidataId: record.damId,
+  })).sort((a, b) => direction === 'ancestors'
+    ? b.generation - a.generation
+    : a.generation - b.generation)
+}
+
+/** Backwards-compatible full-preview helper for callers that need every horse. */
+export async function discoverHorseFamily(
+  rootId: string,
+  direction: PedigreeDirection,
+  generations: number,
+  maxHorses: number,
+): Promise<DiscoveredHorse[]> {
+  const candidates = await discoverHorseFamilyCandidates(rootId, direction, generations, maxHorses)
   const previews: DiscoveredHorse[] = []
-  for (let index = 0; index < ids.length; index += 4) {
-    const batch = ids.slice(index, index + 4)
-    const batchPreviews = await Promise.all(batch.map(async (id) => {
-      const record = records.get(id)!
-      const role: HorseImportPreview['role'] = id === rootId ? 'main' :
-        direction === 'ancestors' ? (record.generation === 1 ? 'sire' : 'ancestor') :
+  for (let index = 0; index < candidates.length; index += 4) {
+    const batch = candidates.slice(index, index + 4)
+    const batchPreviews = await Promise.all(batch.map(async (item) => {
+      const role: HorseImportPreview['role'] = item.wikidataId === rootId ? 'main' :
+        direction === 'ancestors' ? (item.generation === 1 ? 'sire' : 'ancestor') :
         direction === 'siblings' ? 'sibling' : 'offspring'
-      const horse = await fetchHorsePreview(id, role).catch(() => null)
-      return horse ? { horse, generation: record.generation, sireWikidataId: record.sireId, damWikidataId: record.damId } : null
+      const horse = await fetchHorsePreview(item.wikidataId, role).catch(() => null)
+      return horse ? { horse, generation: item.generation, sireWikidataId: item.sireWikidataId, damWikidataId: item.damWikidataId } : null
     }))
     previews.push(...batchPreviews.filter((item): item is DiscoveredHorse => item !== null))
   }
-
   return previews.sort((a, b) => direction === 'ancestors'
     ? b.generation - a.generation || a.horse.name.localeCompare(b.horse.name)
     : a.generation - b.generation || a.horse.name.localeCompare(b.horse.name))
