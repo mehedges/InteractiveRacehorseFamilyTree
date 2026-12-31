@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Horse } from '@/payload-types'
-import { discoverHorseFamily, discoverHorseFamilyCandidates, discoverOffspringBatch, discoverBreedingPartners, fetchHorseCountry, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
+import { discoverHorseFamilyCandidates, discoverOffspringBatch, discoverBreedingPartners, fetchHorseCountry, fetchHorseParentIds, fetchHorsePreview, searchWikidataHorses, SECRETARIAT_IMPORT, type HorseImportPreview, type OffspringDiscoveryCursor, type PedigreeDirection } from '@/lib/racehorse-importer'
 
 type ActionResult<T> = { success: true; data: T } | { success: false; error: string }
 type HorseEnrichment = Partial<Pick<Horse, 'foaled' | 'died' | 'sex' | 'color' | 'country' | 'honor' | 'biography' | 'wikipediaTitle'>>
@@ -384,7 +384,6 @@ export async function importHorseFamily(
     const created: string[] = []
     const reused = existingResult.docs.filter((doc) => selected.has(doc.wikidataId ?? '')).map((doc) => doc.name)
     const skipped: string[] = []
-    const newSelected = ordered.filter((item) => selected.has(item.wikidataId) && !docsByWikidataId.has(item.wikidataId))
 
     for (const item of ordered) {
       if (docsByWikidataId.has(item.wikidataId)) {
